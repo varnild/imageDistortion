@@ -10,6 +10,23 @@ const octx = view.getContext("2d");
 const bctx = overlay.getContext("2d");
 const statusEl = document.getElementById("status");
 const $ = id => document.getElementById(id);
+let language = "en";
+const tr = text => window.editorMessages[language][text] || text;
+const translatedNodes = [];
+const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+while (walker.nextNode()) {
+  const node = walker.currentNode;
+  if (!node.parentElement.closest("script, output, #zoomVal, #status, #selectionStatus, #featureList, #btnDetectEyes, #language")) {
+    const value = node.nodeValue;
+    if (value.trim()) translatedNodes.push({ node, value });
+  }
+}
+const translatedAttributes = [];
+document.querySelectorAll("[title], [aria-label]").forEach(element => {
+  if (element.id === "btnDetectEyes") return;
+  for (const attr of ["title", "aria-label"]) if (element.hasAttribute(attr)) translatedAttributes.push({ element, attr, value: element.getAttribute(attr) });
+});
+let lastStatus = "";
 
 let orig = null;            // source Image or canvas (full resolution)
 let workW = 0, workH = 0;
@@ -34,18 +51,46 @@ let hoverX = -1, hoverY = -1;
 let hoverEye = -1;   // index into eyes under the cursor, or -1
 let selectedFeatures = new Set();
 let spaceDown = false;
+let peekDown = false, panning = false, panX = 0, panY = 0;
 
 const tick = () => new Promise(r => setTimeout(r, 0));
 
-function setStatus(msg) { statusEl.textContent = msg || ""; }
+function translateStatus(msg) {
+  if (language === "en") return msg;
+  if (msg.startsWith("Rendering full resolution… ")) return msg.replace("Rendering full resolution… ", "Rendu en pleine résolution… ");
+  if (msg.startsWith("Saved ")) return msg.replace(/^Saved (\d+×\d+) PNG\..*$/, "PNG $1 enregistré. La déformation est conservée à l’export.");
+  if (msg.startsWith("Could not run the face detector: ")) return msg.replace("Could not run the face detector: ", "Impossible de lancer la détection : ").replace(" — check your connection and try again.", " — vérifiez votre connexion et réessayez.");
+  return tr(msg);
+}
+function setStatus(msg) { lastStatus = msg || ""; statusEl.textContent = translateStatus(lastStatus); }
 
 const selectionStatusEl = document.getElementById("selectionStatus");
 /* Persistent line showing which eye is selected (or that none is). */
 function updateSelectionStatus() {
   if (!selectionStatusEl) return;
   const sel = selectedEye >= 0 && selectedEye < eyes.length ? eyes[selectedEye] : null;
-  selectionStatusEl.textContent = sel ? `Selected: ${[...selectedFeatures].map(i => eyes[i].name).join(", ")}` : "No feature selected";
+  selectionStatusEl.textContent = sel ? tr("Selected: ") + [...selectedFeatures].map(i => tr(eyes[i].name)).join(", ") : tr("No feature selected");
   selectionStatusEl.classList.toggle("on", !!sel);
+  for (const id of ["featureScale", "featureAngle", "angleDial", "applyFeature"]) $(id).disabled = !sel;
+  for (const button of $("modeSeg").querySelectorAll("button")) button.disabled = !!sel;
+  const list = $("featureList");
+  list.replaceChildren();
+  eyes.forEach((feature, i) => {
+    const label = document.createElement("label");
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = selectedFeatures.has(i);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) selectedFeatures.add(i); else selectedFeatures.delete(i);
+      selectedEye = checkbox.checked ? i : (selectedFeatures.values().next().value ?? -1);
+      updateSelectionStatus();
+      drawBrush();
+    });
+    label.append(checkbox, document.createTextNode(tr(feature.name)));
+    list.append(label);
+  });
+  $("brushPanel").hidden = eyes.length > 0;
+  $("featurePanel").hidden = eyes.length === 0;
 }
 
 /* Reflects the eye-selection toggle state on the Detect eyes button. */
@@ -54,7 +99,8 @@ function syncDetectBtn() {
   if (!btn) return;
   const active = eyes.length > 0 && !detecting;
   btn.classList.toggle("on", active);
-  btn.title = active ? "Click again to remove face feature outlines" : "Detect eyes, eyebrows and mouth (requires network on first use)";
+  btn.textContent = tr(active ? "✕ Exit face mode" : (detecting ? "Detecting face…" : "👁 Detect face"));
+  btn.title = tr(active ? "Click again to remove face feature outlines" : "Detect eyes, eyebrows, nose and mouth (requires network on first use)");
 }
 
 /* ---------- workspace ---------- */
@@ -141,7 +187,7 @@ function renderRegion(x0, y0, x1, y1) {
       o[i+3]   = s[j+3]   * w0 + s[j+7]   * w1 + s[j+W*4+3] * w2 + s[j+W*4+7] * w3;
     }
   }
-  octx.putImageData(spaceDown ? srcData : outData, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+  octx.putImageData(peekDown ? srcData : outData, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
 }
 
 function requestFullRender() { renderRegion(0, 0, workW - 1, workH - 1); }
@@ -245,6 +291,7 @@ const RIGHT_EYE = [33, 160, 158, 133, 153, 144, 145, 163];
 const LEFT_BROW = [276, 283, 282, 295, 285, 300, 293, 334, 296, 336];
 const RIGHT_BROW = [46, 53, 52, 65, 55, 70, 63, 105, 66, 107];
 const MOUTH = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146];
+const NOSE = [168, 6, 197, 195, 5, 4, 45, 220, 115, 48, 64, 98, 97, 2, 326, 327, 294, 278, 344, 440, 275];
 let eyes = [];            // Selectable face regions: [{ name, pts }] in natural-image coords
 let selectedEye = -1;     // index into eyes, or -1
 let detecting = false;
@@ -311,7 +358,7 @@ function drawEyes() {
       bctx.font = `${Math.max(10, 12 * k)}px -apple-system, sans-serif`;
       bctx.textAlign = "center";
       bctx.fillStyle = "#5b8cff";
-      bctx.fillText(eyes[i].name + " — selected", cx, Math.max(12 * k, cy));
+      bctx.fillText(tr(eyes[i].name) + tr(" — selected"), cx, Math.max(12 * k, cy));
     }
   }
 }
@@ -354,6 +401,7 @@ async function detectEyes() {
   if (detecting) return;
   detecting = true;
   const btn = $("btnDetectEyes"); btn.disabled = true;
+  syncDetectBtn();
   try {
     setStatus("Loading face detector…");
     const mod = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
@@ -377,17 +425,19 @@ async function detectEyes() {
       { name: "Right eye", pts: RIGHT_EYE.map(i => ({ x: lm[i].x * w, y: lm[i].y * h })) },
       { name: "Left eyebrow", pts: LEFT_BROW.map(i => ({ x: lm[i].x * w, y: lm[i].y * h })) },
       { name: "Right eyebrow", pts: RIGHT_BROW.map(i => ({ x: lm[i].x * w, y: lm[i].y * h })) },
-      { name: "Mouth", pts: MOUTH.map(i => ({ x: lm[i].x * w, y: lm[i].y * h })) }
+      { name: "Mouth", pts: MOUTH.map(i => ({ x: lm[i].x * w, y: lm[i].y * h })) },
+      { name: "Nose", pts: NOSE.map(i => ({ x: lm[i].x * w, y: lm[i].y * h })) }
     ];
     selectedEye = -1; selectedFeatures.clear();
     updateSelectionStatus();
     drawBrush();
-    setStatus("Detected eyes, eyebrows and mouth — click a feature to select it (click again to deselect).");
+    setStatus("Detected eyes, eyebrows, nose and mouth — click a feature to select it (click again to deselect).");
   } catch (err) {
     console.error(err);
     setStatus("Could not run the face detector: " + (err && err.message ? err.message : String(err)) + " — check your connection and try again.");
   } finally {
     detecting = false; btn.disabled = false;
+    syncDetectBtn();
   }
 }
 $("btnDetectEyes").addEventListener("click", () => {
@@ -497,6 +547,14 @@ function toWork(e) {
 overlay.addEventListener("pointerdown", e => {
   if (!orig) return;
   if (e.pointerType === "mouse" && e.button !== 0) return;
+  stage.focus({ preventScroll: true });
+  if (spaceDown) {
+    e.preventDefault();
+    overlay.setPointerCapture(e.pointerId);
+    panning = true; panX = e.clientX; panY = e.clientY;
+    overlay.style.cursor = "grabbing";
+    return;
+  }
   const p = toWork(e);
   const hit = hitEye(p);
   if (hit >= 0) {
@@ -518,6 +576,10 @@ overlay.addEventListener("pointerdown", e => {
     e.preventDefault();
     return;
   }
+  if (eyes.length && !selectedFeatures.size) {
+    setStatus("Select a face feature first.");
+    return;
+  }
   e.preventDefault();
   if (selectedFeatures.size > 1) {
     let closest = Infinity;
@@ -532,14 +594,19 @@ overlay.addEventListener("pointerdown", e => {
   overlay.setPointerCapture(e.pointerId);
   pushHistory();
   dragging = true; lastX = p.x; lastY = p.y;
-  spaceDown = false;
 });
 overlay.addEventListener("pointermove", e => {
   if (!orig) return;
+  if (panning) {
+    stage.scrollLeft -= e.clientX - panX;
+    stage.scrollTop -= e.clientY - panY;
+    panX = e.clientX; panY = e.clientY;
+    return;
+  }
   const p = toWork(e);
   hoverX = p.x; hoverY = p.y;
   hoverEye = hitEye(p);
-  overlay.style.cursor = hoverEye >= 0 ? "pointer" : "";
+  overlay.style.cursor = spaceDown ? "grab" : (hoverEye >= 0 ? "pointer" : "");
   if (dragging) {
     let dx = p.x - lastX, dy = p.y - lastY;
     const cap = 60;
@@ -550,7 +617,7 @@ overlay.addEventListener("pointermove", e => {
   }
   drawBrush();
 });
-const endDrag = () => { dragging = false; };
+const endDrag = () => { dragging = false; panning = false; overlay.style.cursor = spaceDown ? "grab" : ""; };
 overlay.addEventListener("pointerup", endDrag);
 overlay.addEventListener("pointercancel", endDrag);
 overlay.addEventListener("pointerleave", () => { hoverX = -1; hoverEye = -1; overlay.style.cursor = ""; drawBrush(); });
@@ -637,7 +704,7 @@ function loadFile(file) {
   img.onload = () => {
     URL.revokeObjectURL(url);
     setOriginal(img);
-    setStatus("Loaded. Click + drag to distort — hold Space to peek at the original.");
+    setStatus("Loaded. Drag to distort; hold Space to pan or P to peek at the original.");
   };
   img.onerror = () => {
     URL.revokeObjectURL(url);
@@ -706,10 +773,66 @@ $("btnDemo").addEventListener("click", () => {
   x.fillStyle = "rgba(214,106,90,.35)";                                       // cheeks
   x.beginPath(); x.ellipse(318, 630, 34, 20, 0, 0, 7); x.ellipse(562, 630, 34, 20, 0, 0, 7); x.fill();
   setOriginal(c);
-  setStatus("Demo loaded. Drag on the face to distort — hold Space to peek at the original.");
+  setStatus("Demo loaded. Drag to distort; hold Space to pan or P to peek at the original.");
 });
 
 /* ---------- controls ---------- */
+
+$("language").addEventListener("change", e => {
+  language = e.target.value;
+  document.documentElement.lang = language;
+  document.title = tr("🖱️ Portrait Distortion Editor").replace("🖱️ ", "");
+  for (const { node, value } of translatedNodes) {
+    const trimmed = value.trim();
+    node.nodeValue = window.editorMessages[language][value] || value.replace(trimmed, tr(trimmed));
+  }
+  for (const { element, attr, value } of translatedAttributes) element.setAttribute(attr, tr(value));
+  setStatus(lastStatus);
+  updateSelectionStatus();
+  drawBrush();
+});
+
+$("featureScale").addEventListener("input", e => { $("featureScaleVal").textContent = e.target.value + "%"; });
+function updateAngleDial() {
+  const angle = Math.max(-180, Math.min(180, Number($("featureAngle").value) || 0));
+  $("angleDial").style.setProperty("--angle", angle + "deg");
+}
+$("featureAngle").addEventListener("input", updateAngleDial);
+function setAngleFromPointer(e) {
+  const rect = $("angleDial").getBoundingClientRect();
+  const x = e.clientX - (rect.left + rect.width / 2);
+  const y = e.clientY - (rect.top + rect.height / 2);
+  if (Math.hypot(x, y) < 3) return;
+  $("featureAngle").value = Math.round(Math.atan2(x, -y) * 180 / Math.PI);
+  updateAngleDial();
+}
+$("angleDial").addEventListener("pointerdown", e => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  e.currentTarget.setPointerCapture(e.pointerId);
+  setAngleFromPointer(e);
+});
+$("angleDial").addEventListener("pointermove", e => {
+  if (e.currentTarget.hasPointerCapture(e.pointerId)) setAngleFromPointer(e);
+});
+$("applyFeature").addEventListener("click", () => {
+  if (!selectedFeatures.size) return;
+  const scale = Number($("featureScale").value) / 100;
+  const degrees = Math.max(-180, Math.min(180, Number($("featureAngle").value) || 0));
+  if (!scale && !degrees) return;
+  pushHistory();
+  const primary = selectedEye;
+  const r = Math.max(4, radius * workW / Math.max(1, view.getBoundingClientRect().width));
+  for (const i of selectedFeatures) {
+    selectedEye = i;
+    const center = selectedEyeAnchor();
+    if (center) applyDragRegion(center.x + r, center.y, scale * r / strength, degrees * Math.PI / 180 * r / strength, center);
+  }
+  selectedEye = primary;
+  $("featureScale").value = 0; $("featureScaleVal").textContent = "0%"; $("featureAngle").value = 0; updateAngleDial();
+  drawBrush();
+  setStatus("Feature adjustment applied. Undo to revert.");
+});
 
 $("modeSeg").addEventListener("click", e => {
   const b = e.target.closest("button");
@@ -744,6 +867,7 @@ $("btnRedo").addEventListener("click", redo);
 $("btnReset").addEventListener("click", reset);
 
 window.addEventListener("keydown", e => {
+  const focusedControl = e.target.closest("button, select, input, textarea, [contenteditable]:not([contenteditable='false'])");
   if (e.key === "Escape") {
     selectedEye = -1; selectedFeatures.clear();
     updateSelectionStatus();
@@ -760,17 +884,44 @@ window.addEventListener("keydown", e => {
     e.preventDefault(); applyZoom(zoom * (e.key === "-" ? 1 / 1.25 : 1.25)); return;
   }
   if ((e.metaKey || e.ctrlKey) && e.key === "0") { e.preventDefault(); applyZoom(1); return; }
-  if (e.code === "Space" && orig && !e.repeat && !e.target.closest("button,select,input")) {
+  if (!focusedControl && orig && e.code === "Space") {
     e.preventDefault();
     spaceDown = true;
+    if (!dragging) overlay.style.cursor = "grab";
+    return;
+  }
+  if (!focusedControl && orig && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.startsWith("Arrow")) {
+    if (spaceDown) {
+      const step = 40;
+      if (e.key === "ArrowLeft") stage.scrollLeft -= step;
+      else if (e.key === "ArrowRight") stage.scrollLeft += step;
+      else if (e.key === "ArrowUp") stage.scrollTop -= step;
+      else if (e.key === "ArrowDown") stage.scrollTop += step;
+    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      applyZoom(zoom * (e.key === "ArrowUp" ? 1.25 : 1 / 1.25));
+    } else return;
+    e.preventDefault();
+    return;
+  }
+  if (!focusedControl && e.code === "KeyP" && orig && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    peekDown = true;
     octx.putImageData(srcData, 0, 0);
   }
 });
 window.addEventListener("keyup", e => {
   if (e.code === "Space" && spaceDown) {
     spaceDown = false;
+    if (!panning) overlay.style.cursor = "";
+  }
+  if (e.code === "KeyP" && peekDown) {
+    peekDown = false;
     requestFullRender();
   }
+});
+window.addEventListener("blur", () => {
+  spaceDown = false; panning = false; dragging = false; overlay.style.cursor = "";
+  if (peekDown) { peekDown = false; requestFullRender(); }
 });
 
 /* ---------- export ---------- */

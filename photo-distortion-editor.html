@@ -7,66 +7,75 @@
 <link rel="stylesheet" href="photo-distortion-editor.css" />
 </head>
 <body>
-<header>
-  <h1>🖱️ Portrait Distortion Editor</h1>
-  <div class="group">
-    <button id="btnUpload">Upload image</button>
-    <button id="btnDemo">Try demo</button>
-    <button id="btnDetectEyes" title="Detect eyes, eyebrows and mouth (requires network on first use)">👁 Detect face features</button>
-    <input type="file" id="fileInput" accept="image/*" hidden />
-  </div>
-  <div class="group">Mode
-    <div class="seg" id="modeSeg">
-      <button data-mode="pull" class="on">Pull</button>
-      <button data-mode="push">Push</button>
-      <button data-mode="swirl">Swirl</button>
+<main class="editor-layout">
+  <aside class="sidebar" aria-label="Editor controls">
+    <div class="sidebar-title">🖱️ Portrait Distortion Editor</div>
+    <label class="language-control" for="language">Language / Langue <select id="language"><option value="en">English</option><option value="fr">Français</option></select></label>
+
+    <section class="control-section" aria-labelledby="image-controls">
+      <h2 id="image-controls">Image</h2>
+      <div class="button-stack">
+        <button id="btnUpload">Upload image</button>
+        <button id="btnDemo">Try demo</button>
+        <button id="btnDetectEyes" title="Detect eyes, eyebrows, nose and mouth (requires network on first use)">👁 Detect face</button>
+      </div>
+      <input type="file" id="fileInput" accept="image/*" hidden />
+    </section>
+
+    <section id="brushPanel" class="control-section" aria-labelledby="brush-controls">
+      <h2 id="brush-controls">Brush</h2>
+      <div class="field">
+        <span class="field-label">Mode</span>
+        <div class="seg" id="modeSeg">
+          <button data-mode="pull" class="on">Pull</button>
+          <button data-mode="push">Push</button>
+          <button data-mode="swirl">Swirl</button>
+        </div>
+      </div>
+      <label class="field" for="radius"><span class="field-label">Radius <output class="val" id="radiusVal">120</output></span><input type="range" id="radius" min="20" max="300" value="120" /></label>
+      <label class="field" for="strength"><span class="field-label">Strength <output class="val" id="strengthVal">1.0</output></span><input type="range" id="strength" min="0.1" max="3" step="0.05" value="1" /></label>
+    </section>
+
+    <section id="featurePanel" class="control-section" aria-labelledby="feature-controls" hidden>
+      <h2 id="feature-controls">Face features</h2>
+      <p class="feature-help">Select features on the image or using the checkboxes.</p>
+      <div id="featureList" class="feature-list"></div>
+      <p class="feature-help">Choose an adjustment, then apply it.</p>
+      <label class="field" for="featureScale"><span class="field-label">Expand / contract <output id="featureScaleVal">0%</output></span><input type="range" id="featureScale" min="-50" max="50" value="0" disabled /></label>
+      <div class="field field-row"><label for="featureAngle">Rotation angle</label><div class="angle-controls"><button type="button" id="angleDial" class="angle-dial" disabled aria-label="Set rotation angle by dragging the clock hand"><span class="angle-hand"></span></button><span><input type="number" id="featureAngle" min="-180" max="180" value="0" disabled aria-label="Rotation angle in degrees" />°</span></div></div>
+      <button id="applyFeature" disabled>Apply adjustment</button>
+    </section>
+
+    <section class="control-section" aria-labelledby="view-controls">
+      <h2 id="view-controls">View &amp; quality</h2>
+      <label class="field field-row" for="quality"><span>Quality</span><select id="quality"><option value="512">512</option><option value="768">768</option><option value="1024" selected>1024</option><option value="1536">1536</option><option value="2048">2048</option><option value="4096">Max</option></select></label>
+      <div class="field field-row"><span>Zoom</span><div class="seg" id="zoomSeg"><button data-z="out" title="Zoom out (⌘−)">−</button><button data-z="reset" class="val" id="zoomVal">100%</button><button data-z="in" title="Zoom in (scroll / ⌘+)">+</button></div></div>
+    </section>
+
+    <section class="control-section" aria-labelledby="history-controls">
+      <h2 id="history-controls">History &amp; export</h2>
+      <div class="action-grid"><button id="btnUndo">↩︎ Undo</button><button id="btnRedo">↪︎ Redo</button><button id="btnReset">Reset</button><button id="btnDownload" class="primary">⬇ Download PNG</button></div>
+    </section>
+
+    <div class="sidebar-status" aria-live="polite"><div id="status"></div><div id="selectionStatus">No feature selected</div></div>
+    <footer>Click + drag to distort · <kbd>Shift</kbd>+click selects features · <kbd>↑ ↓</kbd> / <kbd>scroll</kbd> zoom · <kbd>Space</kbd>+drag / arrows pan · <kbd>P</kbd> peek · <kbd>⌘0</kbd> reset zoom · <kbd>⌘Z</kbd>/<kbd>⌘⇧Z</kbd> undo/redo · <kbd>Esc</kbd> clear selection</footer>
+  </aside>
+
+  <section id="stage" tabindex="0" aria-label="Image editing canvas">
+    <div id="dropzone">
+      <div class="big">🖼️</div>
+      <div><b>Drop a photo here</b>, click “Upload image”, or paste one (⌘V)</div>
+      <div class="tip">Tip: portraits of a single person work best. Then click + drag on the photo to distort it.</div>
     </div>
-  </div>
-  <div class="group">Radius <input type="range" id="radius" min="20" max="300" value="120" /> <span class="val" id="radiusVal">120</span></div>
-  <div class="group">Strength <input type="range" id="strength" min="0.1" max="3" step="0.05" value="1" /> <span class="val" id="strengthVal">1.0</span></div>
-  <div class="group">Quality
-    <select id="quality">
-      <option value="512">512</option>
-      <option value="768">768</option>
-      <option value="1024" selected>1024</option>
-      <option value="1536">1536</option>
-      <option value="2048">2048</option>
-      <option value="4096">Max</option>
-    </select>
-  </div>
-  <div class="group">Zoom
-    <div class="seg" id="zoomSeg">
-      <button data-z="out" title="Zoom out (⌘−)">−</button>
-      <button data-z="reset" class="val" id="zoomVal">100%</button>
-      <button data-z="in" title="Zoom in (scroll / ⌘+)">+</button>
+    <div id="frame">
+      <canvas id="view" width="10" height="10"></canvas>
+      <canvas id="overlay" width="10" height="10"></canvas>
     </div>
-  </div>
-  <div class="group">
-    <button id="btnUndo">↩︎ Undo</button>
-    <button id="btnRedo">↪︎ Redo</button>
-    <button id="btnReset">Reset</button>
-    <button id="btnDownload" class="primary">⬇ Download PNG</button>
-  </div>
-</header>
+  </section>
+</main>
 
-<div id="stage">
-  <div id="dropzone">
-    <div class="big">🖼️</div>
-    <div><b>Drop a photo here</b>, click “Upload image”, or paste one (⌘V)</div>
-    <div class="tip">Tip: portraits of a single person work best. Then click + drag on the photo to distort it.</div>
-  </div>
-  <div id="frame">
-    <canvas id="view" width="10" height="10"></canvas>
-    <canvas id="overlay" width="10" height="10"></canvas>
-  </div>
-</div>
-
-<div id="status"></div>
-<div id="selectionStatus">No feature selected</div>
-<footer>
-  Click + drag to distort &nbsp;·&nbsp; <kbd>Shift</kbd>+click to add or remove features &nbsp;·&nbsp; <kbd>scroll</kbd>/<kbd>⌘− +</kbd> zoom, <kbd>⌘0</kbd> reset &nbsp;·&nbsp; <kbd>Space</kbd> peek at original &nbsp;·&nbsp; <kbd>⌘Z</kbd> undo, <kbd>⌘⇧Z</kbd> redo &nbsp;·&nbsp; <kbd>Esc</kbd> clear selection
-</footer>
-
+<script src="messages-en.js"></script>
+<script src="messages-fr.js"></script>
 <script src="photo-distortion-editor.js"></script>
 </body>
 </html>
