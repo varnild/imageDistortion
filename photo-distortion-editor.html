@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Portrait Distortion Editor</title>
+<link rel="stylesheet" href="photo-distortion-editor.css" />
+</head>
+<body>
+<header>
+  <h1>🖱️ Portrait Distortion Editor</h1>
+  <div class="group">
+    <button id="btnUpload">Upload image</button>
+    <button id="btnDemo">Try demo</button>
+    <button id="btnDetectEyes" title="Detect eyes, eyebrows and mouth (requires network on first use)">👁 Detect face features</button>
+    <input type="file" id="fileInput" accept="image/*" hidden />
+  </div>
+  <div class="group">Mode
+    <div class="seg" id="modeSeg">
+      <button data-mode="pull" class="on">Pull</button>
+      <button data-mode="push">Push</button>
+      <button data-mode="swirl">Swirl</button>
+    </div>
+  </div>
+  <div class="group">Radius <input type="range" id="radius" min="20" max="300" value="120" /> <span class="val" id="radiusVal">120</span></div>
+  <div class="group">Strength <input type="range" id="strength" min="0.1" max="3" step="0.05" value="1" /> <span class="val" id="strengthVal">1.0</span></div>
+  <div class="group">Quality
+    <select id="quality">
+      <option value="512">512</option>
+      <option value="768">768</option>
+      <option value="1024" selected>1024</option>
+      <option value="1536">1536</option>
+      <option value="2048">2048</option>
+      <option value="4096">Max</option>
+    </select>
+  </div>
+  <div class="group">Zoom
+    <div class="seg" id="zoomSeg">
+      <button data-z="out" title="Zoom out (⌘−)">−</button>
+      <button data-z="reset" class="val" id="zoomVal">100%</button>
+      <button data-z="in" title="Zoom in (scroll / ⌘+)">+</button>
+    </div>
+  </div>
+  <div class="group">
+    <button id="btnUndo">↩︎ Undo</button>
+    <button id="btnRedo">↪︎ Redo</button>
+    <button id="btnReset">Reset</button>
+    <button id="btnDownload" class="primary">⬇ Download PNG</button>
+  </div>
+</header>
+
+<div id="stage">
+  <div id="dropzone">
+    <div class="big">🖼️</div>
+    <div><b>Drop a photo here</b>, click “Upload image”, or paste one (⌘V)</div>
+    <div class="tip">Tip: portraits of a single person work best. Then click + drag on the photo to distort it.</div>
+  </div>
+  <div id="frame">
+    <canvas id="view" width="10" height="10"></canvas>
+    <canvas id="overlay" width="10" height="10"></canvas>
+  </div>
+</div>
+
+<div id="status"></div>
+<div id="selectionStatus">No feature selected</div>
+<footer>
+  Click + drag to distort &nbsp;·&nbsp; <kbd>Shift</kbd>+click to add or remove features &nbsp;·&nbsp; <kbd>scroll</kbd>/<kbd>⌘− +</kbd> zoom, <kbd>⌘0</kbd> reset &nbsp;·&nbsp; <kbd>Space</kbd> peek at original &nbsp;·&nbsp; <kbd>⌘Z</kbd> undo, <kbd>⌘⇧Z</kbd> redo &nbsp;·&nbsp; <kbd>Esc</kbd> clear selection
+</footer>
+
+<script src="photo-distortion-editor.js"></script>
+</body>
+</html>
