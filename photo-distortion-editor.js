@@ -32,11 +32,13 @@ let orig = null;            // source Image or canvas (full resolution)
 let workW = 0, workH = 0;
 let srcData = null;         // ImageData of original at working size
 let dispX = null, dispY = null;   // displacement field (work px)
+let tone = null;            // signed brightness adjustment in displayed work coordinates
 let outData = null;         // rendered ImageData
 
 let mode = "pull";
 let radius = 120;           // CSS px
 let strength = 1;
+let darkenStroke = false;
 let maxWorkDim = 1024;
 let zoom = 1;
 const ZMIN = 1, ZMAX = 8;
@@ -118,13 +120,15 @@ function fitWorkspace() {
   const cx = c.getContext("2d");
   cx.drawImage(orig, 0, 0, w, h);
   const oldW = workW, oldH = workH;
-  const oldDX = dispX, oldDY = dispY, oldSrc = srcData;
+  const oldDX = dispX, oldDY = dispY, oldTone = tone, oldSrc = srcData;
   srcData = cx.getImageData(0, 0, w, h);
   workW = w; workH = h;
   dispX = new Float32Array(w * h);
   dispY = new Float32Array(w * h);
+  tone = new Float32Array(w * h);
   outData = new ImageData(w, h);
   if (oldDX && oldW) resampleDisp(oldW, oldH, oldDX, oldDY, oldSrc, w, h, dispX, dispY);
+  if (oldTone && oldW) resampleTone(oldTone, oldW, oldH, tone, w, h);
 
   view.width = w; view.height = h;
   overlay.width = w; overlay.height = h;
@@ -133,6 +137,12 @@ function fitWorkspace() {
   frame.style.display = "block";
   applyZoom();
   requestFullRender();
+}
+
+function resampleTone(source, ow, oh, target, nw, nh) {
+  for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
+    target[y * nw + x] = sampleField(source, ow, oh, (x + 0.5) * ow / nw - 0.5, (y + 0.5) * oh / nh - 0.5);
+  }
 }
 
 // Carry displacement (and current pixels) across a quality change.
@@ -184,6 +194,8 @@ function renderRegion(x0, y0, x1, y1) {
       o[i]     = s[j]     * w0 + s[j+4]   * w1 + s[j+W*4]   * w2 + s[j+W*4+4] * w3;
       o[i+1]   = s[j+1]   * w0 + s[j+5]   * w1 + s[j+W*4+1] * w2 + s[j+W*4+5] * w3;
       o[i+2]   = s[j+2]   * w0 + s[j+6]   * w1 + s[j+W*4+2] * w2 + s[j+W*4+6] * w3;
+      const brightness = tone[i >> 2] * 255;
+      o[i] += brightness; o[i+1] += brightness; o[i+2] += brightness;
       o[i+3]   = s[j+3]   * w0 + s[j+7]   * w1 + s[j+W*4+3] * w2 + s[j+W*4+7] * w3;
     }
   }
@@ -195,6 +207,13 @@ function requestFullRender() { renderRegion(0, 0, workW - 1, workH - 1); }
 /* ---------- distortion ---------- */
 
 function applyDrag(x, y, dx, dy) {
+  if (!selectedFeatures.size && mode === "density") {
+    const distance = Math.hypot(dx, dy);
+    const r = Math.max(4, radius * workW / Math.max(1, view.getBoundingClientRect().width));
+    const steps = Math.max(1, Math.ceil(distance / Math.max(1, r * 0.2)));
+    for (let i = 1; i <= steps; i++) paintTone(x - dx + dx * i / steps, y - dy + dy * i / steps, r);
+    return;
+  }
   const gestureAnchor = selectedEyeAnchor();
   if (selectedFeatures.size > 1 && gestureAnchor) {
     const primary = selectedEye;
@@ -206,6 +225,19 @@ function applyDrag(x, y, dx, dy) {
   } else {
     applyDragRegion(x, y, dx, dy, gestureAnchor);
   }
+}
+
+function paintTone(cx, cy, r) {
+  const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(workW - 1, Math.ceil(cx + r));
+  const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(workH - 1, Math.ceil(cy + r));
+  const amount = (darkenStroke ? -1 : 1) * strength * 0.008;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const t = Math.hypot(x - cx, y - cy) / r;
+    if (t >= 1) continue;
+    const i = y * workW + x;
+    tone[i] = Math.max(-1, Math.min(1, tone[i] + amount * (1 - 3 * t * t + 2 * t * t * t)));
+  }
+  renderRegion(x0, y0, x1, y1);
 }
 
 function applyDragRegion(x, y, dx, dy, gestureAnchor) {
@@ -443,6 +475,8 @@ async function detectEyes() {
 $("btnDetectEyes").addEventListener("click", () => {
   if (eyes.length && !detecting) {
     eyes = []; selectedEye = -1; selectedFeatures.clear();
+    $("featureScale").value = 0; $("featureScaleVal").textContent = "0%";
+    $("featureAngle").value = 0; updateAngleDial();
     updateSelectionStatus();
     drawBrush();
     setStatus("Face feature outlines removed.");
@@ -594,6 +628,8 @@ overlay.addEventListener("pointerdown", e => {
   overlay.setPointerCapture(e.pointerId);
   pushHistory();
   dragging = true; lastX = p.x; lastY = p.y;
+  darkenStroke = e.shiftKey;
+  if (mode === "density" && !selectedFeatures.size) applyDrag(p.x, p.y, 0, 0);
 });
 overlay.addEventListener("pointermove", e => {
   if (!orig) return;
@@ -608,6 +644,7 @@ overlay.addEventListener("pointermove", e => {
   hoverEye = hitEye(p);
   overlay.style.cursor = spaceDown ? "grab" : (hoverEye >= 0 ? "pointer" : "");
   if (dragging) {
+    darkenStroke = e.shiftKey;
     let dx = p.x - lastX, dy = p.y - lastY;
     const cap = 60;
     dx = Math.max(-cap, Math.min(cap, dx));
@@ -641,18 +678,19 @@ function pushHistory() {
   saveState(history);
 }
 function saveState(stack) {
-  stack.push({ x: dispX.slice(), y: dispY.slice(), w: workW, h: workH });
-  let bytes = stack.reduce((sum, item) => sum + item.x.byteLength + item.y.byteLength, 0);
+  stack.push({ x: dispX.slice(), y: dispY.slice(), tone: tone.slice(), w: workW, h: workH });
+  let bytes = stack.reduce((sum, item) => sum + item.x.byteLength + item.y.byteLength + item.tone.byteLength, 0);
   while (stack.length > 1 && (stack.length > HISTORY_MAX || bytes > HISTORY_BYTES_MAX)) {
     const oldest = stack.shift();
-    bytes -= oldest.x.byteLength + oldest.y.byteLength;
+    bytes -= oldest.x.byteLength + oldest.y.byteLength + oldest.tone.byteLength;
   }
 }
 function restoreState(h) {
   if (h.w === workW && h.h === workH) {
-    dispX.set(h.x); dispY.set(h.y);
+    dispX.set(h.x); dispY.set(h.y); tone.set(h.tone);
   } else {
     resampleDisp(h.w, h.h, h.x, h.y, null, workW, workH, dispX, dispY);
+    resampleTone(h.tone, h.w, h.h, tone, workW, workH);
   }
   requestFullRender();
 }
@@ -673,7 +711,7 @@ function redo() {
 function reset() {
   if (!dispX) return;
   pushHistory();
-  dispX.fill(0); dispY.fill(0);
+  dispX.fill(0); dispY.fill(0); tone.fill(0);
   requestFullRender();
   setStatus("Reset to original.");
 }
@@ -684,7 +722,7 @@ function setOriginal(source) {
   orig = source;
   // A new image must rebuild the workspace even when its dimensions match.
   workW = 0; workH = 0;
-  srcData = null; dispX = null; dispY = null; outData = null;
+  srcData = null; dispX = null; dispY = null; tone = null; outData = null;
   eyes = []; selectedEye = -1; selectedFeatures.clear(); hoverEye = -1; overlay.style.cursor = "";
   updateSelectionStatus();
   history = [];
@@ -738,7 +776,7 @@ window.addEventListener("paste", e => {
   }
 });
 
-$("btnDemo").addEventListener("click", () => {
+function loadGeneratedDemo() {
   const c = document.createElement("canvas");
   c.width = 880; c.height = 1100;
   const x = c.getContext("2d");
@@ -774,6 +812,22 @@ $("btnDemo").addEventListener("click", () => {
   x.beginPath(); x.ellipse(318, 630, 34, 20, 0, 0, 7); x.ellipse(562, 630, 34, 20, 0, 0, 7); x.fill();
   setOriginal(c);
   setStatus("Demo loaded. Drag to distort; hold Space to pan or P to peek at the original.");
+}
+
+$("btnDemo").addEventListener("click", () => {
+  if (!window.localDemoImage) { loadGeneratedDemo(); return; }
+  const image = new Image();
+  image.onload = () => {
+    try {
+      setOriginal(image);
+      setStatus("Demo loaded. Drag to distort; hold Space to pan or P to peek at the original.");
+    } catch (error) {
+      console.error("Could not load local demo image:", error);
+      loadGeneratedDemo();
+    }
+  };
+  image.onerror = loadGeneratedDemo;
+  image.src = window.localDemoImage;
 });
 
 /* ---------- controls ---------- */
@@ -829,7 +883,6 @@ $("applyFeature").addEventListener("click", () => {
     if (center) applyDragRegion(center.x + r, center.y, scale * r / strength, degrees * Math.PI / 180 * r / strength, center);
   }
   selectedEye = primary;
-  $("featureScale").value = 0; $("featureScaleVal").textContent = "0%"; $("featureAngle").value = 0; updateAngleDial();
   drawBrush();
   setStatus("Feature adjustment applied. Undo to revert.");
 });
@@ -927,6 +980,17 @@ window.addEventListener("blur", () => {
 /* ---------- export ---------- */
 
 function sampleField(f, W, H, x, y) {
+  if (W === 1 && H === 1) return f[0];
+  if (W === 1) {
+    const y0 = Math.max(0, Math.min(H - 1, y));
+    const i = Math.floor(y0), next = Math.min(H - 1, i + 1);
+    return f[i] * (1 - (y0 - i)) + f[next] * (y0 - i);
+  }
+  if (H === 1) {
+    const x0 = Math.max(0, Math.min(W - 1, x));
+    const i = Math.floor(x0), next = Math.min(W - 1, i + 1);
+    return f[i] * (1 - (x0 - i)) + f[next] * (x0 - i);
+  }
   if (x < 0) x = 0; else if (x > W - 1) x = W - 1;
   if (y < 0) y = 0; else if (y > H - 1) y = H - 1;
   let xi = x | 0, yi = y | 0;
@@ -977,6 +1041,8 @@ $("btnDownload").addEventListener("click", async () => {
         od[i]   = src[j]     * w0 + src[j+4]    * w1 + src[j+W*4]    * w2 + src[j+W*4+4] * w3;
         od[i+1] = src[j+1]   * w0 + src[j+5]    * w1 + src[j+W*4+1]  * w2 + src[j+W*4+5] * w3;
         od[i+2] = src[j+2]   * w0 + src[j+6]    * w1 + src[j+W*4+2]  * w2 + src[j+W*4+6] * w3;
+        const brightness = sampleField(tone, workW, workH, wx - 0.5, wy - 0.5) * 255;
+        od[i] += brightness; od[i+1] += brightness; od[i+2] += brightness;
         od[i+3] = src[j+3]   * w0 + src[j+7]    * w1 + src[j+W*4+3]  * w2 + src[j+W*4+7] * w3;
       }
       if ((y % chunk) === 0) {

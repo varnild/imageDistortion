@@ -30,10 +30,12 @@
           <button data-mode="pull" class="on">Pull</button>
           <button data-mode="push">Push</button>
           <button data-mode="swirl">Swirl</button>
+          <button data-mode="density">Density</button>
         </div>
       </div>
       <label class="field" for="radius"><span class="field-label">Radius <output class="val" id="radiusVal">120</output></span><input type="range" id="radius" min="20" max="300" value="120" /></label>
       <label class="field" for="strength"><span class="field-label">Strength <output class="val" id="strengthVal">1.0</output></span><input type="range" id="strength" min="0.1" max="3" step="0.05" value="1" /></label>
+      <p class="feature-help">Density mode lightens; hold Shift to darken.</p>
     </section>
 
     <section id="featurePanel" class="control-section" aria-labelledby="feature-controls" hidden>
@@ -76,6 +78,7 @@
 
 <script src="messages-en.js"></script>
 <script src="messages-fr.js"></script>
+<script src="local-demo-private.js"></script>
 <script src="photo-distortion-editor.js"></script>
 </body>
 </html>

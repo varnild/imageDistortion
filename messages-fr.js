@@ -1,7 +1,7 @@
 window.editorMessages.fr = {
   "🖱️ Portrait Distortion Editor": "🖱️ Éditeur de déformation de portraits",
   "Upload image": "Importer une image", "Try demo": "Essayer la démo", "👁 Detect face": "👁 Détecter le visage", "✕ Exit face mode": "✕ Quitter le mode visage", "Detecting face…": "Détection du visage…",
-  "Brush": "Pinceau", "Mode": "Mode", "Pull": "Tirer", "Push": "Pousser", "Swirl": "Tourbillon", "Radius": "Rayon", "Strength": "Intensité",
+  "Brush": "Pinceau", "Mode": "Mode", "Pull": "Tirer", "Push": "Pousser", "Swirl": "Tourbillon", "Lighten": "Éclaircir", "Darken": "Assombrir", "Density": "Densité", "Radius": "Rayon", "Strength": "Intensité",
   "Face features": "Éléments du visage", "Select features on the image or using the checkboxes.": "Sélectionnez des éléments sur l’image ou avec les cases à cocher.", "Choose an adjustment, then apply it.": "Choisissez un réglage, puis appliquez-le.", "Expand / contract": "Agrandir / réduire", "Rotation angle": "Angle de rotation", "Apply adjustment": "Appliquer le réglage",
   "View & quality": "Affichage et qualité", "Quality": "Qualité", "History & export": "Historique et export", "↩︎ Undo": "↩︎ Annuler", "↪︎ Redo": "↪︎ Rétablir", "Reset": "Réinitialiser", "⬇ Download PNG": "⬇ Télécharger le PNG",
   "No feature selected": "Aucun élément sélectionné", "Selected: ": "Sélection : ", "Left eye": "Œil gauche", "Right eye": "Œil droit", "Left eyebrow": "Sourcil gauche", "Right eyebrow": "Sourcil droit", "Mouth": "Bouche", "Nose": "Nez", " — selected": " — sélectionné",
@@ -14,5 +14,6 @@ window.editorMessages.fr = {
   "Click + drag to distort · ": "Cliquez et faites glisser pour déformer · ", "+click selects features · ": "+clic sélectionne les éléments · ", "scroll": "molette", " zoom, ": " zoom, ", " reset · ": " réinitialiser · ", "Space": "Espace", " peek · ": " voir l’original · ", " undo/redo · ": " annuler/rétablir · ", "Esc": "Échap", " clear selection": " effacer la sélection"
   , "Loaded. Drag to distort; hold Space to pan or P to peek at the original.": "Image chargée. Faites glisser pour déformer ; maintenez Espace pour déplacer ou P pour voir l’original.",
   "Demo loaded. Drag to distort; hold Space to pan or P to peek at the original.": "Démo chargée. Faites glisser pour déformer ; maintenez Espace pour déplacer ou P pour voir l’original.",
+  "Density mode lightens; hold Shift to darken.": "Le mode Densité éclaircit ; maintenez Maj pour assombrir.",
   " zoom · ": " zoom · ", "+drag / arrows pan · ": "+glisser / flèches pour déplacer · ", " reset zoom · ": " réinitialiser le zoom · "
 };
