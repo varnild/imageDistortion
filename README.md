@@ -1,41 +1,163 @@
 # Portrait Distortion Editor
 
-Open `photo-distortion-editor.html` in a modern browser. All local editor dependencies are included. Face detection retains the original MediaPipe network dependency; image editing and the generated demo do not require the source project.
+A browser-based photo editor for reshaping portraits with distortion brushes and editable facial masks. Refine detected outlines with Bézier controls, combine mask shapes, and exchange editable masks with Photoshop through PSD files.
 
-Each feature has an independent **Edit mask** button. **V** opens the active part. Drag anchors or handles; double-click a curve to insert an anchor; Delete/Backspace removes the selected anchor (minimum three). Select a shape to edit its operation. Operations are applied in list order against the accumulated mask, starting with the first shape. Draw additional polygons by clicking vertices and then the first vertex to close; their Bézier handles can subsequently be dragged.
+The interface is available in **English and French**. No build step or application server is required.
 
-The green overlay previews the resulting coverage, including edge feathering. Apply/Enter commits one undoable mask change; Cancel/Escape discards the session. Reset mask restores the detected curve within the session. Space-drag pans and zoom controls continue working during editing. Feathering is measured in original-image pixels.
+## Quick start
 
-Paths and operations are retained as vectors in original-image coordinates. Canvas compositing evaluates union, subtraction, intersection and exclusion at the current workspace resolution. Preview, picking and distortion share that coverage. Export retains the existing displacement-field rendering workflow.
+1. Open **`photo-distortion-editor.html`** in a modern desktop browser. This is the main editor; `distortion.html` is an older standalone version.
+2. Choose **Upload image**, drop a photo onto the canvas, or paste an image. **Try demo** loads a generated portrait.
+3. Drag on the image to use the distortion brush, or choose **Detect face** to work on individual facial features.
+4. Use **Save project** to keep your editable work, or download a PNG or PSD.
 
-Run `node --test tests/editor.test.cjs` for component regression tests. Open `tests/browser-masks.html` in Chrome for actual Canvas mask tests; results appear at the bottom of the page. The browser harness uses deterministic feature fixtures, so it does not depend on face detection or network access.
+If your browser restricts loading resources from local files, serve the repository locally:
 
-## Keeping editable work
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
+```
 
-**Save project** downloads a `.portrait` file; **Open project** reloads it (dragging a `.portrait` onto the editor also works). The versioned JSON embeds the original PNG image, detected landmarks, editable Bézier shapes and Boolean operations, feathering, displacement and density fields, brush settings, selection, zoom and pan. A pending mask session is saved separately from its committed mask so Apply and Cancel still work after reopening. Undo/Redo history starts fresh on reopen. PNG export remains a flattened image and cannot retain editable masks.
+Then open [the editor on localhost](http://127.0.0.1:8000/photo-distortion-editor.html).
 
-Exiting face mode now hides the outlines and enables the free brush without deleting masks. **Resume face mode** restores the masks and feature selection without rerunning detection.
+**Face detection requires an internet connection** to download MediaPipe code, WebAssembly files, and the face model. The editor's CSS, JavaScript, and PSD library are included in the repository. Loading an existing project or editing saved masks does not require running the detector again.
 
-New eye detections use all sixteen eyelid landmarks. Four anchors sit at the detected corners and upper/lower lid apices; each segment’s handles are fitted to its measured eyelid samples. The displayed outline, picking and distortion use the same fitted mask. Existing custom masks are kept; Reset mask rebuilds the four-anchor fit from that part’s stored landmarks.
+## Editing a portrait
 
-## Photoshop export
+### Distortion brushes
 
-**Download PSD** writes a Photoshop document with a visible **Distorted image** layer, a hidden **Original image** backup, and a hidden **Editable feature masks** group. Expand that group and select a layer’s vector-mask thumbnail to edit its anchors and handles using Photoshop’s Direct Selection tool. Enable the group or individual feature layers as needed. Each feature uses a separate copy of the rendered image clipped by its native vector mask; the group starts hidden to preserve the exported appearance.
+Without face mode enabled, choose a brush and drag on the image:
 
-Closed source paths, Union/Subtract/Intersect/Exclude operations, and vector-mask feathering are retained. Masks are exported even when face mode is hidden. The current closed paths in an active mask session are included; a new shape still being drawn must be closed first. Export uses the original image resolution up to the existing 4096-pixel maximum dimension.
+| Brush | Effect |
+| --- | --- |
+| Pull | Moves pixels in the direction of the drag. |
+| Push | Moves pixels against the direction of the drag. |
+| Swirl | Twists pixels around the brush center. |
+| Density | Lightens the image; hold Shift to darken. |
 
-The PSD contains rendered distortion pixels, not a Photoshop Liquify filter. New PSD exports also embed a compressed editor project so displacement/density editing can resume after re-upload. `.portrait` remains available as a dedicated project format. PSD support uses the locally bundled MIT-licensed ag-psd library (see `js/vendor/`).
+Adjust **Radius** and **Strength** to control the brush. **Undo**, **Redo**, and **Reset** operate on the image edits; Reset clears distortion and density changes.
 
-## Reopening PSD files
+### Facial features
 
-Choose a `.psd` with **Upload image** or **Open project**, or drop it onto the editor. New exports embed the editor’s original image, masks, displacement/density fields, and pending mask session in private XMP metadata. Re-upload restores that document and reads the native PSD vector masks, including compatible mask changes made in Photoshop. Added or removed vector-mask layers are reflected in the feature list.
+**Detect face** finds the eyes, eyebrows, nose, and mouth of one face. A clear, front-facing portrait works best.
 
-For earlier exports or PSDs without the embedded project, the merged image becomes the new editing base and compatible closed vector masks remain editable. If Photoshop changed the merged pixels, those pixels become the new base so earlier distortion is not applied again. Layer pixels, text, and smart objects are represented by the merged image; this is not a general Photoshop layer editor. Inverted/initially-filled masks are skipped with an import status message. A compatible merged image is required. Photoshop may remove custom metadata when flattening or using export commands; the merged-image import still works in that case. Undo history starts fresh on import.
+- Use the checkboxes or click the outlines to select features for distortion. Shift-click adds or removes features from the selection.
+- Drag outside a selected outline to expand, contract, or rotate the feature. You can also use **Expand / contract**, the rotation control, and **Apply adjustment**.
+- Choose **Edit mask** beside a feature to change its distortion region. Editing a mask does not check or uncheck that feature.
+- **Exit face mode** hides the outlines and returns to the free brush. Your masks remain stored; **Resume face mode** brings them back.
 
-## Undo while editing a mask
+Eye masks start with four anchors at the corners and upper/lower eyelids. Their Bézier handles are fitted to the detected eyelid landmarks. Adjust the fit manually when needed.
 
-Undo/Redo buttons and Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z, and Ctrl+Y operate on the current mask session. Anchor and handle drags and feather-slider gestures each count as one edit; inserted/deleted points, drawn shapes, Boolean operations and Reset mask can also be undone. Enter or Apply commits one change to the main editor history and purges the session history. Cancel/Escape discards the session and its history. Reopening a mask starts a fresh session; session history is not stored in `.portrait` or PSD files.
+### Vector masks
 
-## Mouse-centered zoom
+Only one mask can be edited at a time. Its row is highlighted, the vector controls replace the feature adjustments, and image distortion is suspended.
 
-Wheel/trackpad zoom keeps the image point under the mouse fixed. Keyboard zoom and +/- buttons use the last mouse position over the canvas; without one they zoom around the viewport center. Space-drag pans, including during mask editing. Reset zoom (100% button or Cmd/Ctrl+0) fits and centers the image.
+| Action | How |
+| --- | --- |
+| Move an anchor | Drag its square point. |
+| Adjust a curve | Select an anchor, then drag one of its round handles. |
+| Insert an anchor | Double-click a path edge. |
+| Delete an anchor | Select it and press Delete or Backspace. A closed path keeps at least three anchors. |
+| Add a shape | Choose **Draw closed shape**, click the vertices, then click the first point to close it. |
+| Edit another shape | Choose it in the **Shape** menu. |
+| Soften the edge | Adjust **Edge feathering**; the green overlay previews the result. |
+
+Choose an operation for each additional shape:
+
+| Operation | Result |
+| --- | --- |
+| Add / Union | Adds the shape to the mask. |
+| Subtract | Removes its area from the mask. |
+| Intersect | Keeps only the overlap with the accumulated mask. |
+| Exclude | Keeps areas covered by either mask, excluding their overlap. |
+
+Operations run in shape-list order, starting with the first shape. Source shapes remain editable. The resulting coverage—including holes, disconnected regions, and feathering—controls the actual distortion region. Feathering is measured in original-image pixels.
+
+**Apply mask** or **Enter** commits the mask. **Cancel** or **Escape** discards the session. Close any shape still being drawn before applying. **Reset mask** restores the detected outline, or the imported outline for a PSD without detection data.
+
+Undo/Redo works within the mask session. A drag or feather-slider gesture is one step. Applying clears that session's history and records the completed mask as one step in the main editor history. Cancel discards the session history. Reopening a mask starts fresh.
+
+## Navigation and shortcuts
+
+Zoom follows the point under the mouse. Keyboard zoom and the +/- buttons use the last mouse position over the canvas, falling back to the viewport center. The displayed 100% is the initial fitted workspace view.
+
+| Action | Shortcut |
+| --- | --- |
+| Zoom in / out | Wheel or trackpad; ↑ / ↓; Cmd/Ctrl + `+` / `−` |
+| Fit and center the image | 100% button or Cmd/Ctrl + `0` |
+| Pan | Space + drag, or Space + arrow keys |
+| Peek at the original | Hold `P` |
+| Edit the active facial mask | `V` |
+| Apply / cancel mask editing | Enter / Escape |
+| Clear feature selection outside mask editing | Escape |
+| Undo | Cmd/Ctrl + `Z` |
+| Redo | Cmd/Ctrl + Shift + `Z`, or Ctrl + `Y` |
+
+Single-key canvas shortcuts apply when a form control is not focused. Zoom and pan remain available during mask editing.
+
+## Saving and reopening work
+
+| Format | Use it for | What it keeps |
+| --- | --- | --- |
+| `.portrait` | Continuing work in this editor | Original image, detected landmarks, editable masks and operations, feathering, distortion and density fields, brush settings, selection, view, and an unfinished mask session. |
+| `.psd` | Working with Photoshop and returning to this editor | Rendered image layers and native vector masks, plus embedded editor data in new exports. |
+| `.png` | Sharing the finished image | Rendered pixels; no editable masks or editor state. |
+
+**Save project** downloads a `.portrait` file. **Open project** accepts `.portrait` and `.psd`; either can also be dropped onto the editor. **Upload image** accepts PSD files as well as browser-supported image formats such as PNG, JPEG, and WebP.
+
+Work is held in the current browser page until you save it. Undo/Redo history is not saved in either project format and starts fresh on import.
+
+### Photoshop workflow
+
+1. Choose **Download PSD**.
+2. Open the file in Photoshop and expand **Editable feature masks**.
+3. Select a feature layer's vector-mask thumbnail. Use Photoshop's Direct Selection tool to edit its anchors and handles.
+4. Save the PSD, then upload it to this editor to continue.
+
+The exported document contains:
+
+- A visible **Distorted image** layer containing the rendered result.
+- A hidden **Original image** backup.
+- A hidden **Editable feature masks** group, with a named image layer and native vector mask for each feature. Enable the group or individual layers as needed.
+
+Bézier handles, Boolean operations, and vector-mask feathering remain editable. Masks are exported even when face mode is hidden. Distortion itself is rendered into pixels; it is not exported as a Photoshop Liquify filter.
+
+New PSD exports also embed the editor project in XMP metadata. When the merged pixels are unchanged, re-upload restores the original source and distortion fields while reading compatible native mask edits. Added and removed vector-mask layers are reflected in the feature list.
+
+If Photoshop changed the merged pixels, or the file has no embedded editor data, the merged image becomes the new base and compatible vector masks are imported. This preserves the visible image without applying earlier distortion twice. Flattening or exporting through another application may remove the embedded metadata.
+
+## Limits and compatibility
+
+- **Background removal is not implemented.** Facial masks control distortion regions.
+- PNG and PSD exports have a maximum dimension of **4096 pixels**. Workspace quality controls editing resolution; export is rendered from the source up to that limit.
+- PSD import requires a supported merged image. Text, smart objects, and layer pixels are represented by that image; this is not a general Photoshop layer editor.
+- Inverted or initially filled PSD vector masks are skipped with a status message.
+- Automatic face detection and mask placement may need manual correction.
+- Browser tests and an independent PSD reader validate the file structure and masks. Direct testing in Photoshop has not been performed.
+
+## Development
+
+The application uses plain HTML, CSS, JavaScript, and Canvas 2D. Components register through `window.PortraitEditor`; the entry point starts them in dependency order. Paths are stored in original-image coordinates. Canvas compositing evaluates mask coverage for preview, hit testing, and distortion.
+
+| Path | Purpose |
+| --- | --- |
+| `photo-distortion-editor.html` | Main interface and script loading. |
+| `photo-distortion-editor.css` | Layout and control styles. |
+| `photo-distortion-editor.js` | Application entry point. |
+| `js/` | Detection, masks, brushes, viewport, history, project files, and exports. |
+| `messages-en.js`, `messages-fr.js` | Interface translations. |
+| `js/vendor/` | Bundled PSD library and its license. |
+| `tests/` | Component and real-browser checks. |
+
+Read [JAVASCRIPT_GUIDELINES.md](JAVASCRIPT_GUIDELINES.md) before changing the application.
+
+### Verification
+
+Run component regression tests with Node.js:
+
+```sh
+node --test tests/editor.test.cjs
+```
+
+Open `tests/browser-masks.html` in Chrome, directly or through the local server, for Canvas and interaction checks. Results appear at the bottom of the page. The harness uses generated images and deterministic feature fixtures to test Boolean coverage, mask editing, history, zoom, pan, project files, PSD exchange, and both interface languages. It does not exercise the network-dependent face detector or launch Photoshop.
+
+PSD support uses the bundled **ag-psd 34.2.3** library. See [the vendor notes](js/vendor/README.md) and [license](js/vendor/ag-psd.LICENSE) for attribution.
