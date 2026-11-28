@@ -89,3 +89,14 @@ footer kbd {
   #stage { padding: 14px; }
   .sidebar-title { font-size: 13px; }
 }
+.feature-row{display:flex;align-items:center;gap:8px;padding:5px;border-radius:6px}.feature-row label{flex:1}.feature-row button{font-size:12px;padding:5px 8px}.feature-row.editing{background:#234b55;outline:1px solid #52f1c0}#maskControls{display:flex;flex-wrap:wrap;gap:8px}#maskControls[hidden]{display:none}#maskControls p,#maskControls label{width:100%}#maskControls p{font-size:12px}#maskControls input{width:100%}
+/* Keep the vector pointer visible; the distortion brush hides the native cursor. */
+#overlay.mask-editing { cursor: crosshair; }
+#maskControls { padding: 12px; background: #122c2c; border: 1px solid #52f1c0; border-radius: 8px; }
+.mask-tool-title { display: block; width: 100%; color: #83ffdb; font-size: 14px; }
+#maskControls button.on { background: #276552; border-color: #83ffdb; color: #fff; }
+/* The scrollable canvas margin supports zooming around any image point. */
+#stage { padding: 0; overflow-anchor: none; }
+#stage.has-image { overflow: scroll; }
+#viewportContent { position: relative; flex: none; display: none; }
+#viewportContent #frame { position: absolute; margin: 0; }

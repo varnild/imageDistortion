@@ -15,11 +15,11 @@
     <section class="control-section" aria-labelledby="image-controls">
       <h2 id="image-controls">Image</h2>
       <div class="button-stack">
-        <button id="btnUpload">Upload image</button>
+        <button id="btnUpload" title="Open an image, PSD, or .portrait project">Upload image</button>
         <button id="btnDemo">Try demo</button>
         <button id="btnDetectEyes" title="Detect eyes, eyebrows, nose and mouth (requires network on first use)">👁 Detect face</button>
       </div>
-      <input type="file" id="fileInput" accept="image/*" hidden />
+      <input type="file" id="fileInput" accept="image/*,.psd,.portrait" hidden />
     </section>
 
     <section id="brushPanel" class="control-section" aria-labelledby="brush-controls">
@@ -42,10 +42,13 @@
       <h2 id="feature-controls">Face features</h2>
       <p class="feature-help">Select features on the image or using the checkboxes.</p>
       <div id="featureList" class="feature-list"></div>
+      <div id="featureAdjustments">
       <p class="feature-help">Choose an adjustment, then apply it.</p>
       <label class="field" for="featureScale"><span class="field-label">Expand / contract <output id="featureScaleVal">0%</output></span><input type="range" id="featureScale" min="-50" max="50" value="0" disabled /></label>
       <div class="field field-row"><label for="featureAngle">Rotation angle</label><div class="angle-controls"><button type="button" id="angleDial" class="angle-dial" disabled aria-label="Set rotation angle by dragging the clock hand"><span class="angle-hand"></span></button><span><input type="number" id="featureAngle" min="-180" max="180" value="0" disabled aria-label="Rotation angle in degrees" />°</span></div></div>
       <button id="applyFeature" disabled>Apply adjustment</button>
+      </div>
+      <div id="maskControls" hidden></div>
     </section>
 
     <section class="control-section" aria-labelledby="view-controls">
@@ -56,7 +59,8 @@
 
     <section class="control-section" aria-labelledby="history-controls">
       <h2 id="history-controls">History &amp; export</h2>
-      <div class="action-grid"><button id="btnUndo">↩︎ Undo</button><button id="btnRedo">↪︎ Redo</button><button id="btnReset">Reset</button><button id="btnDownload" class="primary">⬇ Download PNG</button></div>
+      <div class="action-grid"><button id="btnUndo">↩︎ Undo</button><button id="btnRedo">↪︎ Redo</button><button id="btnReset">Reset</button><button id="btnSaveProject">Save project</button><button id="btnOpenProject">Open project</button><button id="btnDownload" class="primary">⬇ Download PNG</button><button id="btnPSD" class="primary">⬇ Download PSD</button></div>
+      <input id="projectInput" type="file" accept=".portrait,.psd,application/json,image/vnd.adobe.photoshop" hidden />
     </section>
 
     <div class="sidebar-status" aria-live="polite"><div id="status"></div><div id="selectionStatus">No feature selected</div></div>
@@ -69,16 +73,37 @@
       <div><b>Drop a photo here</b>, click “Upload image”, or paste one (⌘V)</div>
       <div class="tip">Tip: portraits of a single person work best. Then click + drag on the photo to distort it.</div>
     </div>
+    <div id="viewportContent">
     <div id="frame">
       <canvas id="view" width="10" height="10"></canvas>
       <canvas id="overlay" width="10" height="10"></canvas>
+    </div>
     </div>
   </section>
 </main>
 
 <script src="messages-en.js"></script>
 <script src="messages-fr.js"></script>
-<script src="local-demo-private.js"></script>
+
+<script src="js/vendor/ag-psd-34.2.3.js"></script>
+<script src="js/core.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/geometry.js"></script>
+<script src="js/workspace.js"></script>
+<script src="js/brushes.js"></script>
+<script src="js/features.js"></script>
+<script src="js/masks.js"></script>
+<script src="js/overlay.js"></script>
+<script src="js/viewport.js"></script>
+<script src="js/history.js"></script>
+<script src="js/image-input.js"></script>
+<script src="js/feature-controls.js"></script>
+<script src="js/controls.js"></script>
+<script src="js/interaction.js"></script>
+<script src="js/export.js"></script>
+<script src="js/project.js"></script>
+<script src="js/psd-export.js"></script>
+<script src="js/psd-import.js"></script>
 <script src="photo-distortion-editor.js"></script>
 </body>
 </html>

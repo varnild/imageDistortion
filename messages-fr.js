@@ -17,3 +17,37 @@ window.editorMessages.fr = {
   "Density mode lightens; hold Shift to darken.": "Le mode Densité éclaircit ; maintenez Maj pour assombrir.",
   " zoom · ": " zoom · ", "+drag / arrows pan · ": "+glisser / flèches pour déplacer · ", " reset zoom · ": " réinitialiser le zoom · "
 };
+Object.assign(window.editorMessages.fr, {
+  "Edit mask":"Modifier le masque", "Draw closed shape":"Dessiner une forme fermée",
+  "Shape":"Forme", "Add / Union":"Ajouter / Union", "Subtract":"Soustraire",
+  "Intersect":"Intersection", "Exclude":"Exclure", "Delete shape":"Supprimer la forme",
+  "Edge feathering":"Contour progressif", "Reset mask":"Réinitialiser le masque",
+  "Apply mask":"Appliquer le masque", "Cancel":"Annuler",
+  "Drag anchors and handles. Double-click an edge to insert. Delete removes a point. Click the first point to close a new shape.":"Déplacez les points et les poignées. Double-cliquez sur un segment pour insérer un point. Suppr efface un point. Cliquez sur le premier point pour fermer une nouvelle forme."
+});
+Object.assign(window.editorMessages.fr, { "Vector tool": "Outil vectoriel", "Edit points": "Modifier les points" });
+Object.assign(window.editorMessages.fr, {
+  "Save project": "Enregistrer le projet", "Open project": "Ouvrir un projet",
+  "Resume face mode": "Reprendre le mode visage", "Hide face mode and keep masks": "Masquer le mode visage et conserver les masques",
+  "Face mode hidden — masks preserved.": "Mode visage masqué — masques conservés.",
+  "Face mode restored — masks preserved.": "Mode visage réactivé — masques conservés.",
+  "Project saved — image, editable masks and distortion included.": "Projet enregistré — image, masques modifiables et déformations inclus.",
+  "Project opened — image, masks and distortion restored.": "Projet ouvert — image, masques et déformations restaurés.",
+  "Could not open project. Choose a valid .portrait project file.": "Impossible d’ouvrir le projet. Choisissez un fichier .portrait valide.",
+  "Could not save project.": "Impossible d’enregistrer le projet."
+});
+Object.assign(window.editorMessages.fr, {
+  "⬇ Download PSD": "⬇ Télécharger le PSD", "Editable feature masks": "Masques des traits modifiables",
+  "Distorted image": "Image déformée", "Original image": "Image originale",
+  "Preparing Photoshop document…": "Préparation du document Photoshop…",
+  "PSD saved — expand Editable feature masks in Photoshop to edit the vector masks.": "PSD enregistré — développez le groupe Masques des traits modifiables dans Photoshop pour modifier les masques vectoriels.",
+  "Could not export PSD. Try a smaller image.": "Impossible d’exporter le PSD. Essayez une image plus petite."
+});
+Object.assign(window.editorMessages.fr, {
+  "PSD opened — editable masks and editor distortion restored.": "PSD ouvert — masques modifiables et déformations de l’éditeur restaurés.",
+  "PSD opened — merged image and editable vector masks imported.": "PSD ouvert — image fusionnée et masques vectoriels modifiables importés.",
+  "PSD opened. Some unsupported masks were skipped; the merged image is preserved.": "PSD ouvert. Certains masques non pris en charge ont été ignorés ; l’image fusionnée est conservée.",
+  "Could not open PSD. Choose a valid PSD with a merged image.": "Impossible d’ouvrir le PSD. Choisissez un PSD valide contenant une image fusionnée."
+});
+
+Object.assign(window.editorMessages.fr, { "Open an image, PSD, or .portrait project": "Ouvrir une image, un PSD ou un projet .portrait" });
