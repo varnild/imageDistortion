@@ -7,13 +7,19 @@ window.PortraitEditor.register("overlay", ({ state, dom, services }) => {
     services.ui.syncDetectBtn();
     bctx.clearRect(0, 0, overlay.width, overlay.height);
     if (state.maskSession) { services.masks.draw(); return; }
-    services.features.drawFeatures();
+    if (state.tool !== "clone") services.features.drawFeatures();
     if (!state.orig) return;
     const rect = view.getBoundingClientRect();
     const k = overlay.width / Math.max(1, rect.width);
 
     // The guide sits beyond the eye hit area, where a drag can start.
-    const anchor = services.features.selectedFeatureAnchor();
+    if (state.tool === "clone" && state.cloneSource) {
+      const source = state.cloneOffset && state.hoverX >= 0 ? {x:state.hoverX+state.cloneOffset.x,y:state.hoverY+state.cloneOffset.y} : state.cloneSource;
+      bctx.beginPath(); bctx.moveTo(source.x-8*k,source.y); bctx.lineTo(source.x+8*k,source.y);
+      bctx.moveTo(source.x,source.y-8*k); bctx.lineTo(source.x,source.y+8*k);
+      bctx.strokeStyle="#ffd166"; bctx.lineWidth=Math.max(1,k); bctx.stroke();
+    }
+    const anchor = state.tool === "clone" ? null : services.features.selectedFeatureAnchor();
     if (anchor) {
       for (const i of state.selectedFeatures) {
         if (i === state.activeFeature) continue;
@@ -59,7 +65,7 @@ window.PortraitEditor.register("overlay", ({ state, dom, services }) => {
       return;
     }
 
-    if (state.hoverX < 0) return;
+    if (state.hoverX < 0 || (state.tool === "clone" && state.altDown && !state.spaceDown)) return;
     bctx.beginPath();
     bctx.arc(state.hoverX, state.hoverY, Math.max(3, state.radius * k), 0, Math.PI * 2);
     bctx.lineWidth = Math.max(1, 1.5 * k);

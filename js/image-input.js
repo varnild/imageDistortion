@@ -6,6 +6,8 @@ window.PortraitEditor.register("image-input", ({ state, dom, services }) => {
   function setOriginal(source) {
     services.masks?.cancel();
     state.faceMode = true; state.faceSelection = []; state.faceActive = -1;
+    state.clone = null; state.cloneSource = null; state.cloneOffset = null; state.cloneStroke = null;
+    state.dragging = false;
     state.orig = source;
     // A new image must rebuild the workspace even when its dimensions match.
     state.workW = 0; state.workH = 0;

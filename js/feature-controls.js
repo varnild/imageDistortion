@@ -3,6 +3,25 @@
 window.PortraitEditor.register("feature-controls", ({ state, dom, services }) => {
   const { $, view } = dom;
 
+  function syncFeather() {
+    const values = [...state.selectedFeatures].map(i => services.masks.feather(i));
+    const value = values[0] ?? 0;
+    $("featureFeather").value = value;
+    $("featureFeatherVal").textContent = values.some(v => v !== value) ? "—" : value + " px";
+  }
+  $("featureFeather").addEventListener("input", e => {
+    $("featureFeatherVal").textContent = e.target.value + " px";
+  });
+  $("featureFeather").addEventListener("change", e => {
+    if (state.maskSession || !state.selectedFeatures.size) return;
+    const value = Math.max(0, Math.min(50, Number(e.target.value)));
+    if (!Number.isFinite(value) || [...state.selectedFeatures].every(i => services.masks.feather(i) === value)) return;
+    services.history.pushHistory();
+    for (const i of state.selectedFeatures) services.masks.setFeather(i, value);
+    syncFeather();
+    services.overlay.drawBrush();
+  });
+
   $("featureScale").addEventListener("input", e => { $("featureScaleVal").textContent = e.target.value + "%"; });
 
   function updateAngleDial() {
@@ -50,5 +69,5 @@ window.PortraitEditor.register("feature-controls", ({ state, dom, services }) =>
     services.ui.setStatus("Feature adjustment applied. Undo to revert.");
   });
 
-  return { updateAngleDial, setAngleFromPointer };
+  return { updateAngleDial, setAngleFromPointer, syncFeather };
 });

@@ -3,6 +3,18 @@
 window.PortraitEditor.register("controls", ({ state, dom, services }) => {
   const { $ } = dom;
 
+  $("tool").addEventListener("change", e => {
+    if (state.maskSession) services.masks.cancel();
+    state.dragging = false; state.cloneStroke = null;
+    state.tool = e.target.value;
+    $("cloneControls").hidden = state.tool !== "clone";
+    $("modeSeg").hidden = state.tool === "clone";
+    $("strength").closest("label").hidden = state.tool === "clone";
+    $("densityHelp").hidden = state.tool === "clone";
+    services.ui.updateSelectionStatus();
+    services.overlay.drawBrush();
+  });
+
   $("modeSeg").addEventListener("click", e => {
     const b = e.target.closest("button");
     if (!b) return;

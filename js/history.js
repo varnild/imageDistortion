@@ -11,11 +11,11 @@ window.PortraitEditor.register("history", ({ state, dom, services }) => {
   }
 
   function saveState(stack) {
-    stack.push({ features: structuredClone(state.features), x: state.dispX.slice(), y: state.dispY.slice(), tone: state.tone.slice(), w: state.workW, h: state.workH });
-    let bytes = stack.reduce((sum, item) => sum + item.x.byteLength + item.y.byteLength + item.tone.byteLength, 0);
+    stack.push({ clone: state.clone?.map(f => f.slice()) || null, features: structuredClone(state.features), x: state.dispX.slice(), y: state.dispY.slice(), tone: state.tone.slice(), w: state.workW, h: state.workH });
+    let bytes = stack.reduce((sum, item) => sum + item.x.byteLength + item.y.byteLength + item.tone.byteLength + (item.clone ? item.clone[0].byteLength * 4 : 0), 0);
     while (stack.length > 1 && (stack.length > HISTORY_MAX || bytes > HISTORY_BYTES_MAX)) {
       const oldest = stack.shift();
-      bytes -= oldest.x.byteLength + oldest.y.byteLength + oldest.tone.byteLength;
+      bytes -= oldest.x.byteLength + oldest.y.byteLength + oldest.tone.byteLength + (oldest.clone ? oldest.clone[0].byteLength * 4 : 0);
     }
   }
 
@@ -26,6 +26,8 @@ window.PortraitEditor.register("history", ({ state, dom, services }) => {
       services.workspace.resampleDisp(h.w, h.h, h.x, h.y, state.workW, state.workH, state.dispX, state.dispY);
       services.workspace.resampleTone(h.tone, h.w, h.h, state.tone, state.workW, state.workH);
     }
+    state.clone = h.clone ? h.clone.map(f => { const target = new Float32Array(state.workW * state.workH); services.workspace.resampleTone(f, h.w, h.h, target, state.workW, state.workH); return target; }) : null;
+    state.cloneStroke = null; state.dragging = false;
     state.features = structuredClone(h.features || state.features);
     services.ui.updateSelectionStatus();
     services.overlay.drawBrush();
@@ -53,7 +55,7 @@ window.PortraitEditor.register("history", ({ state, dom, services }) => {
   function reset() {
     if (!state.dispX) return;
     pushHistory();
-    state.dispX.fill(0); state.dispY.fill(0); state.tone.fill(0);
+    state.dispX.fill(0); state.dispY.fill(0); state.tone.fill(0); state.clone = null;
     services.workspace.requestFullRender();
     services.ui.setStatus("Reset to original.");
   }

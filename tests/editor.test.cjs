@@ -65,7 +65,7 @@ function boot() {
   });
   const window = new Element();
   const context = vm.createContext({ window, document, console, setTimeout, URL,
-    structuredClone, Path2D: class {moveTo(){} bezierCurveTo(){} closePath(){}}, Option: class {}, Image: Element, NodeFilter: { SHOW_TEXT: 4 },
+    structuredClone, btoa, atob, Path2D: class {moveTo(){} bezierCurveTo(){} closePath(){}}, Option: class {}, Image: Element, NodeFilter: { SHOW_TEXT: 4 },
     ImageData: class { constructor(width, height) { this.width = width; this.height = height; this.data = new Uint8ClampedArray(width * height * 4); } }
   });
   const html = fs.readFileSync(path.join(root, "photo-distortion-editor.html"), "utf8");
@@ -156,6 +156,27 @@ test("feature controls apply selected-region adjustments and selection UI", asyn
   assert.ok(state.dispX.every(value => value === 0));
 });
 
+test("face feather control updates selected masks and supports undo and redo", async () => {
+  const { state, services, $ } = boot();
+  const pts = [{x: 2,y: 2},{x: 6,y: 2},{x: 6,y: 6},{x: 2,y: 6}];
+  state.features = ["Left eyebrow", "Right eyebrow", "Mouth"].map(name => ({ name, pts }));
+  state.selectedFeatures = new Set([0, 1]); state.activeFeature = 0;
+  services.ui.updateSelectionStatus();
+  assert.equal($("featureFeather").disabled, false);
+  $("featureFeather").value = "12.5";
+  await $("featureFeather").emit("input");
+  await $("featureFeather").emit("change");
+  assert.equal(services.masks.feather(0), 12.5);
+  assert.equal(services.masks.feather(1), 12.5);
+  assert.equal(services.masks.feather(2), 0);
+  services.history.undo();
+  assert.equal(services.masks.feather(0), 0);
+  assert.equal($("featureFeatherVal").textContent, "0 px");
+  services.history.redo();
+  assert.equal(services.masks.feather(1), 12.5);
+  assert.equal($("featureFeatherVal").textContent, "12.5 px");
+});
+
 test("field sampling covers single-pixel dimensions and clamps coordinates", () => {
   const { sampleField } = boot().services.workspace;
   assert.equal(sampleField([7], 1, 1, 99, -2), 7);
@@ -218,4 +239,73 @@ test("language selection updates dynamic status with an English fallback", async
   $("language").value = "en";
   await $("language").emit("change");
   assert.equal($("status").textContent, "Nothing to undo.");
+});
+
+test("clone stamp samples visible pixels, preserves its stroke source, and supports history", () => {
+  const { state, services, $ } = boot();
+  state.tool = "clone"; state.radius = 1;
+  $("cloneOpacity").value = "100"; $("cloneHardness").value = "100"; $("cloneAligned").checked = true;
+  assert.equal(services.brushes.startClone({x:8,y:8}, false), false);
+  services.brushes.startClone({x:2,y:2}, true);
+  const source = Array.from(state.outData.data.slice((2*16+2)*4,(2*16+2)*4+4));
+  assert.equal(services.brushes.startClone({x:8,y:8}, false), true);
+  assert.deepEqual(Array.from(state.outData.data.slice((8*16+8)*4,(8*16+8)*4+4)), source);
+  const strokeSource = state.cloneStroke.slice();
+  services.brushes.cloneDrag(12,8,4,0);
+  assert.deepEqual(state.cloneStroke, strokeSource);
+  assert.ok(state.clone[3][8*16+10] > 0, "continuous stroke fills gaps");
+  services.history.undo();
+  assert.equal(state.clone, null);
+  services.history.redo();
+  assert.equal(state.clone[3][8*16+8], 1);
+  state.maxWorkDim = 8; services.workspace.fitWorkspace();
+  assert.equal(state.clone[0].length, 64);
+  assert.ok(state.clone[3].some(v => v > 0));
+  services.history.reset(); assert.equal(state.clone, null);
+  services.history.undo(); assert.ok(state.clone);
+  services["image-input"].setOriginal({width:16,height:16});
+  assert.equal(state.clone, null); assert.equal(state.cloneSource, null);
+});
+
+test("clone opacity blends and source bounds do not smear edge pixels", () => {
+  const { state, services, $ } = boot();
+  state.radius=1; $("cloneOpacity").value="50"; $("cloneHardness").value="100";
+  services.brushes.startClone({x:0,y:0}, true);
+  services.brushes.startClone({x:8,y:8}, false);
+  assert.equal(state.clone[3][8*16+8], .5);
+  assert.equal(state.clone[3][8*16+7], 0);
+  assert.ok(state.outData.data[(8*16+8)*4] < state.srcData.data[(8*16+8)*4]);
+});
+
+
+test("clone pixels are included in project fields and PNG rendering", async () => {
+  const { state, services, $ } = boot();
+  state.radius=1; $("cloneOpacity").value="100"; $("cloneHardness").value="100";
+  services.brushes.startClone({x:2,y:2}, true);
+  services.brushes.startClone({x:8,y:8}, false);
+  const project=services.project.snapshot();
+  const fields=services.project.validate(project);
+  assert.deepEqual(Array.from(fields.clone[0]), Array.from(state.clone[0]));
+  const canvas=await services.export.renderCanvas();
+  assert.equal(canvas.pixels.data[(8*16+8)*4], state.outData.data[(8*16+8)*4]);
+});
+
+
+test("clone sampling cursor follows Option press, pointer modifiers, release and blur", async () => {
+  const { state, $, window } = boot();
+  state.tool = "clone";
+  const key = { key: "Alt", target: $("stage"), preventDefault() {} };
+  await window.emit("keydown", key);
+  assert.equal($("overlay").style.cursor, "crosshair");
+  await $("overlay").emit("pointermove", { clientX: 8, clientY: 8, altKey: true });
+  assert.equal($("overlay").style.cursor, "crosshair");
+  await window.emit("keyup", key);
+  assert.equal($("overlay").style.cursor, "");
+  await window.emit("keydown", key);
+  await window.emit("blur");
+  assert.equal(state.altDown, false);
+  assert.equal($("overlay").style.cursor, "");
+  state.tool = "distort";
+  await window.emit("keydown", key);
+  assert.equal($("overlay").style.cursor, "");
 });

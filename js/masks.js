@@ -62,6 +62,12 @@ window.PortraitEditor.register("masks", ({ state, dom, services }) => {
     const result={key,canvas:c,data:ctx.getImageData(0,0,c.width,c.height).data};cache.set(m,result);return result;
   }
   function coverage(i) { return raster(model(i)).data; }
+  function feather(i) { return model(i).feather; }
+  function setFeather(i, value) {
+    const m = clone(model(i));
+    m.feather = Math.max(0, Math.min(50, value));
+    state.features[i].mask = m;
+  }
   function hit(i,p) { const x=Math.floor(p.x),y=Math.floor(p.y);return x>=0&&y>=0&&x<state.workW&&y<state.workH&&coverage(i)[(y*state.workW+x)*4+3]>127; }
   function tint(m,color) {const c=canvas(),ctx=c.getContext("2d");ctx.drawImage(raster(m).canvas,0,0);ctx.globalCompositeOperation="source-in";ctx.fillStyle=color;ctx.fillRect(0,0,c.width,c.height);bctx.drawImage(c,0,0);}
   function drawSaved(i) {
@@ -151,5 +157,5 @@ window.PortraitEditor.register("masks", ({ state, dom, services }) => {
   // De Casteljau insertion preserves the curve exactly.
   overlay.addEventListener("dblclick",ev=>{const e=state.maskSession;if(!e||e.draft)return;const p=natural(services.viewport.toWork(ev)),ns=e.model.shapes[e.shape].nodes;let best={d:Infinity};ns.forEach((a,j)=>{const b=ns[(j+1)%ns.length];for(let t=.01;t<1;t+=.01){const q=mix(mix(mix(a,a.out,t),mix(a.out,b.in,t),t),mix(mix(a.out,b.in,t),mix(b.in,b,t),t),t);const d=Math.hypot(p.x-q.x,p.y-q.y);if(d<best.d)best={d,j,t};}});if(best.d>10*overlay.width/view.getBoundingClientRect().width/scale().x)return;change(()=>{const a=ns[best.j],b=ns[(best.j+1)%ns.length],t=best.t,u=mix(a,a.out,t),v=mix(a.out,b.in,t),w=mix(b.in,b,t),l=mix(u,v,t),r=mix(v,w,t),n=node(mix(l,r,t));a.out=u;b.in=w;n.in=l;n.out=r;ns.splice(best.j+1,0,n);e.point=best.j+1;});});
   function key(ev,focused){const e=state.maskSession;if(e){if(ev.key==="Escape"||ev.key==="Enter"){ev.preventDefault();finish(ev.key==="Enter");return true;}if(!focused&&["Delete","Backspace"].includes(ev.key)){ev.preventDefault();const ns=e.model.shapes[e.shape].nodes;if(ns.length>3)change(()=>{ns.splice(e.point,1);e.point=Math.min(e.point,ns.length-1);});return true;}if((ev.metaKey||ev.ctrlKey)&&["z","y"].includes(ev.key.toLowerCase())){ev.preventDefault();if(ev.key.toLowerCase()==="y"||ev.shiftKey)redo();else undo();return true;}}else if(!focused&&!ev.metaKey&&!ev.ctrlKey&&ev.key.toLowerCase()==="v"&&state.activeFeature>=0){ev.preventDefault();begin(state.activeFeature);return true;}return false;}
-  return {begin,cancel,syncControls,coverage,hit,draw,drawSaved,pointerDown,pointerMove,pointerUp,key,original,raster,undo,redo};
+  return {begin,cancel,syncControls,coverage,feather,setFeather,hit,draw,drawSaved,pointerDown,pointerMove,pointerUp,key,original,raster,undo,redo};
 });

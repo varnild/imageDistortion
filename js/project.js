@@ -37,6 +37,7 @@ window.PortraitEditor.register("project", ({ state, dom, services }) => {
       format: FORMAT, version: 1,
       image: { width: w, height: h, png: canvas.toDataURL("image/png") },
       workspace: { width: state.workW, height: state.workH, quality: state.maxWorkDim,
+        clone: state.clone?.map(encode) || null,
         x: encode(state.dispX), y: encode(state.dispY), tone: encode(state.tone) },
       features: structuredClone(state.features), faceMode: state.faceMode !== false,
       selected: [...state.selectedFeatures], active: state.activeFeature,
@@ -81,7 +82,8 @@ window.PortraitEditor.register("project", ({ state, dom, services }) => {
         !Number.isInteger(p.session.point) || p.session.point < 0 || p.session.point >= p.session.model.shapes[p.session.shape].nodes.length ||
         (p.session.draft !== null && (!Array.isArray(p.session.draft) || !p.session.draft.every(point))))) throw Error("Invalid editing session");
     const size = w.width * w.height;
-    return { x: decode(w.x, size), y: decode(w.y, size), tone: decode(w.tone, size) };
+    if (w.clone && (!Array.isArray(w.clone) || w.clone.length !== 4)) throw Error("Invalid clone layer");
+    return { clone: w.clone ? w.clone.map(f => decode(f, size)) : null, x: decode(w.x, size), y: decode(w.y, size), tone: decode(w.tone, size) };
   }
   async function load(project) {
     // Parse and decode everything before replacing the current document.
@@ -99,6 +101,7 @@ window.PortraitEditor.register("project", ({ state, dom, services }) => {
       services.workspace.resampleDisp(p.workspace.width, p.workspace.height, fields.x, fields.y, state.workW, state.workH, state.dispX, state.dispY);
       services.workspace.resampleTone(fields.tone, p.workspace.width, p.workspace.height, state.tone, state.workW, state.workH);
     }
+    state.clone = fields.clone ? fields.clone.map(f => { const target = new Float32Array(state.workW * state.workH); services.workspace.resampleTone(f, p.workspace.width, p.workspace.height, target, state.workW, state.workH); return target; }) : null;
     state.features = p.features; state.faceMode = p.faceMode;
     state.selectedFeatures = new Set(p.selected); state.activeFeature = p.active;
     state.faceSelection = p.faceSelection; state.faceActive = p.faceActive;

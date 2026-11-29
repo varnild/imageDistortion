@@ -41,7 +41,8 @@ window.PortraitEditor.register("ui", ({ state, dom, services }) => {
     const sel = state.activeFeature >= 0 && state.activeFeature < state.features.length ? state.features[state.activeFeature] : null;
     selectionStatusEl.textContent = sel ? tr("Selected: ") + [...state.selectedFeatures].map(i => tr(state.features[i].name)).join(", ") : tr("No feature selected");
     selectionStatusEl.classList.toggle("on", !!sel);
-    for (const id of ["featureScale", "featureAngle", "angleDial", "applyFeature"]) $(id).disabled = !state.selectedFeatures.size;
+    for (const id of ["featureScale", "featureAngle", "angleDial", "applyFeature", "featureFeather"]) $(id).disabled = !state.selectedFeatures.size;
+    services["feature-controls"]?.syncFeather();
     for (const button of $("modeSeg").querySelectorAll("button")) button.disabled = !!sel;
     const list = $("featureList");
     list.replaceChildren();
@@ -68,8 +69,8 @@ window.PortraitEditor.register("ui", ({ state, dom, services }) => {
       list.append(row);
     });
     services.masks?.syncControls();
-    $("brushPanel").hidden = state.features.length > 0 && state.faceMode !== false;
-    $("featurePanel").hidden = state.features.length === 0 || state.faceMode === false;
+    $("brushPanel").hidden = state.tool !== "clone" && state.features.length > 0 && state.faceMode !== false;
+    $("featurePanel").hidden = state.tool === "clone" || state.features.length === 0 || state.faceMode === false;
   }
 
   function syncDetectBtn() {

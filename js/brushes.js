@@ -117,5 +117,45 @@ window.PortraitEditor.register("brushes", ({ state, dom, services }) => {
     services.workspace.renderRegion(x0, y0, x1, y1);   // only the brush area changed
   }
 
-  return { applyDrag, paintTone, applyDragRegion };
+  function startClone(p, sample) {
+    if (sample) {
+      state.cloneSource = { ...p }; state.cloneOffset = null;
+      services.ui.setStatus("Clone source set. Drag to paint.");
+      return false;
+    }
+    if (!state.cloneSource) { services.ui.setStatus("Alt/Option-click to choose a clone source first."); return false; }
+    services.workspace.requestFullRender();
+    services.history.pushHistory();
+    if (!state.cloneOffset || !dom.$("cloneAligned").checked) state.cloneOffset = { x: state.cloneSource.x-p.x, y: state.cloneSource.y-p.y };
+    state.cloneStroke = state.outData.data.slice();
+    if (!state.clone) state.clone = Array.from({length:4}, () => new Float32Array(state.workW*state.workH));
+    cloneDrag(p.x, p.y, 0, 0);
+    return true;
+  }
+  function cloneDrag(x, y, dx, dy) {
+    if (!state.cloneStroke) return;
+    const W=state.workW, H=state.workH;
+    const r=Math.max(1, state.radius*W/Math.max(1, view.getBoundingClientRect().width));
+    const steps=Math.max(1, Math.ceil(Math.hypot(dx,dy)/Math.max(.5,r*.15)));
+    const opacity=Number(dom.$("cloneOpacity").value)/100, hard=Number(dom.$("cloneHardness").value)/100;
+    for(let step=1;step<=steps;step++) {
+      const cx=x-dx+dx*step/steps, cy=y-dy+dy*step/steps;
+      for(let py=Math.max(0,Math.floor(cy-r));py<=Math.min(H-1,Math.ceil(cy+r));py++) {
+        for(let px=Math.max(0,Math.floor(cx-r));px<=Math.min(W-1,Math.ceil(cx+r));px++) {
+          const t=Math.hypot(px-cx,py-cy)/r;
+          if(t>=1)continue;
+          const sx=Math.round(px+state.cloneOffset.x), sy=Math.round(py+state.cloneOffset.y);
+          if(sx<0||sy<0||sx>=W||sy>=H)continue;
+          const j=(sy*W+sx)*4, i=py*W+px;
+          const edge=t<=hard?1:1-(t-hard)/Math.max(.0001,1-hard);
+          const a=opacity*edge*edge*(3-2*edge)*state.cloneStroke[j+3]/255;
+          for(let ch=0;ch<3;ch++) state.clone[ch][i]=state.cloneStroke[j+ch]*a+state.clone[ch][i]*(1-a);
+          state.clone[3][i]=a+state.clone[3][i]*(1-a);
+        }
+      }
+    }
+    services.workspace.renderRegion(Math.floor(Math.min(x,x-dx)-r),Math.floor(Math.min(y,y-dy)-r),Math.ceil(Math.max(x,x-dx)+r),Math.ceil(Math.max(y,y-dy)+r));
+  }
+
+  return { applyDrag, paintTone, applyDragRegion, startClone, cloneDrag };
 });

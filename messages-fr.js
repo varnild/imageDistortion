@@ -22,6 +22,7 @@ Object.assign(window.editorMessages.fr, {
   "Shape":"Forme", "Add / Union":"Ajouter / Union", "Subtract":"Soustraire",
   "Intersect":"Intersection", "Exclude":"Exclure", "Delete shape":"Supprimer la forme",
   "Edge feathering":"Contour progressif", "Reset mask":"Réinitialiser le masque",
+  "Softens the edges of selected features for subsequent distortions.":"Adoucit les contours des éléments sélectionnés pour les prochaines déformations.",
   "Apply mask":"Appliquer le masque", "Cancel":"Annuler",
   "Drag anchors and handles. Double-click an edge to insert. Delete removes a point. Click the first point to close a new shape.":"Déplacez les points et les poignées. Double-cliquez sur un segment pour insérer un point. Suppr efface un point. Cliquez sur le premier point pour fermer une nouvelle forme."
 });

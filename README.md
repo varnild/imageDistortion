@@ -167,3 +167,9 @@ node --test tests/editor.test.cjs
 Open `tests/browser-masks.html` in Chrome, directly or through the local server, for Canvas and interaction checks. Results appear at the bottom of the page. The harness uses generated images and deterministic feature fixtures to test Boolean coverage, mask editing, history, zoom, pan, project files, PSD exchange, and both interface languages. It does not exercise the network-dependent face detector or launch Photoshop.
 
 PSD support uses the bundled **ag-psd 34.2.3** library. See [the vendor notes](js/vendor/README.md) and [license](js/vendor/ag-psd.LICENSE) for attribution.
+
+### Clone stamp
+
+Choose **Clone stamp** in the Tool menu. Alt/Option-click the image to choose a source, then click or drag to paint sampled pixels. Radius controls brush size; opacity controls blending; hardness controls edge softness. The yellow cross marks the source. Aligned source keeps the source offset across strokes; disable it to restart from the sampled point each stroke.
+
+Clone strokes support undo/redo and reset, survive quality changes, and are included in saved projects, PNGs, and PSDs. Cloning samples the visible image at the start of each stroke. Clone paint sits above distortion edits; subsequent distortions affect the image below it.

@@ -15,6 +15,7 @@ window.PortraitEditor.register("workspace", ({ state, dom, services }) => {
     c.width = w; c.height = h;
     const cx = c.getContext("2d");
     cx.drawImage(state.orig, 0, 0, w, h);
+    const oldClone = state.clone;
     const oldW = state.workW, oldH = state.workH;
     const oldDX = state.dispX, oldDY = state.dispY, oldTone = state.tone;
     state.srcData = cx.getImageData(0, 0, w, h);
@@ -23,6 +24,8 @@ window.PortraitEditor.register("workspace", ({ state, dom, services }) => {
     state.dispY = new Float32Array(w * h);
     state.tone = new Float32Array(w * h);
     state.outData = new ImageData(w, h);
+    state.clone = oldClone ? oldClone.map(field => { const target = new Float32Array(w*h); resampleTone(field, oldW, oldH, target, w, h); return target; }) : null;
+    state.cloneSource = null; state.cloneOffset = null; state.cloneStroke = null; state.dragging = false;
     if (oldDX && oldW) resampleDisp(oldW, oldH, oldDX, oldDY, w, h, state.dispX, state.dispY);
     if (oldTone && oldW) resampleTone(oldTone, oldW, oldH, state.tone, w, h);
 
@@ -90,6 +93,10 @@ window.PortraitEditor.register("workspace", ({ state, dom, services }) => {
         const brightness = state.tone[i >> 2] * 255;
         o[i] += brightness; o[i+1] += brightness; o[i+2] += brightness;
         o[i+3]   = s[j+3]   * w0 + s[j+7]   * w1 + s[j+W*4+3] * w2 + s[j+W*4+7] * w3;
+        if (state.clone) {
+          const pixel = i >> 2, alpha = state.clone[3][pixel];
+          for (let ch = 0; ch < 4; ch++) o[i+ch] = o[i+ch] * (1-alpha) + state.clone[ch][pixel] * (ch === 3 ? 255 : 1);
+        }
       }
     }
     octx.putImageData(state.peekDown ? state.srcData : state.outData, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
