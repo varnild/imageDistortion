@@ -1,7 +1,7 @@
 "use strict";
 window.ImageEditor.registerModule({
-  id: "portrait",
-  title: "Portrait tools",
+  id: "retouch",
+  title: "Retouch",
   components: ["ui", "geometry", "workspace", "brushes", "features", "masks", "overlay", "viewport", "history", "image-input", "feature-controls", "controls", "interaction", "export", "project", "psd-export", "psd-import"],
   help: "D: Distort · S: Clone stamp · Shift-click: select features · Space-drag: pan · P: original · Cmd/Ctrl-Z: undo",
 

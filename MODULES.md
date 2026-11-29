@@ -1,10 +1,12 @@
 # Image editor modules
 
+The shell always starts `file-safety` before the module manifest. File guards bound input size and inspect raster/PSD headers; module-specific parsers must apply their own structural limits as well.
+
 The page is an image-editor shell with one active tool module per boot. `photo-distortion-editor.html` remains the entry page for compatibility; its title is now **Image Editor**. There is no build step. Script tags select the implementation files to load, and `photo-distortion-editor.js` selects the module to start.
 
 ## Ownership
 
-| Shell (`js/*.js`) | Tool module (`js/modules/portrait/`) |
+| Shell (`js/*.js`) | Tool module (`js/modules/retouch/`) |
 | --- | --- |
 | Component registry, boot, common image and view state | Tool state and sidebar markup/styles |
 | Image picker, drag/drop, paste, filename | Additional file handlers and demo |
@@ -15,7 +17,7 @@ The page is an image-editor shell with one active tool module per boot. `photo-d
 | PNG download and button busy state | Full-resolution rendering and workspace resampling |
 | Export disclosure and persistent Save button | Additional export actions such as PSD |
 
-The portrait module contains Distort, Clone stamp (including blend modes), face detection, editable vector masks, the portrait workspace renderer, `.portrait` projects, and PSD exchange. Existing project data stays in its original format. No project migration is necessary.
+The Retouch module contains Distort, Clone stamp (including blend modes), face detection, editable vector masks, the portrait workspace renderer, `.portrait` projects, and PSD exchange. Existing project data stays in its original format. No project migration is necessary.
 
 ## Register and boot
 
@@ -86,10 +88,10 @@ The returned context is `{ state, dom, services, module }`. `services` contains 
 - `demo`: optional; without it the Demo button is hidden. Bind the Demo button in this component. `loadGeneratedDemo()` is retained for existing portrait integrations.
 - `translateStatus(message, language)`: optional module-specific dynamic status translation; static translations remain in `messages-en.js` and `messages-fr.js`.
 
-Common state fields (image, imageInfo, preview dimensions/data, language, quality, zoom, history, and navigation flags) belong to the shell. Use distinct names for module-owned state returned by `createState`; the portrait module retains its existing flat fields for file and component compatibility.
+Common state fields (image, imageInfo, preview dimensions/data, language, quality, zoom, history, and navigation flags) belong to the shell. Use distinct names for module-owned state returned by `createState`; the Retouch module retains its existing flat fields for file and component compatibility.
 
-For another module, replace the portrait script/style tags with that module's files and change the module ID in the entry script. Runtime switching between modules is not implemented; reload the page to boot a different module. This avoids retaining listeners or edit state from the previous module.
+For another module, replace the Retouch script/style tags with that module's files and change the module ID in the entry script. Runtime switching between modules is not implemented; reload the page to boot a different module. This avoids retaining listeners or edit state from the previous module.
 
 ## Verification
 
-`node --test tests/editor.test.cjs` covers portrait behavior and boots a second independent fixture module **without loading portrait code**. That fixture exercises image reset and filename, settings information, zoom, undo/redo/reset, project snapshot/load, and PNG export. `tests/browser-masks.html` loads the current shell and portrait module for the browser regression suite.
+`node --test tests/editor.test.cjs` covers portrait behavior and boots a second independent fixture module **without loading Retouch code**. That fixture exercises image reset and filename, settings information, zoom, undo/redo/reset, project snapshot/load, and PNG export. `tests/browser-masks.html` loads the current shell and Retouch module for the browser regression suite.

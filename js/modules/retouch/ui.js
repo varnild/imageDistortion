@@ -1,5 +1,5 @@
 "use strict";
-window.ImageEditor.registerModuleComponent("portrait", "ui", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("retouch", "ui", ({ state, dom, services }) => {
   const { $ } = dom;
   const tr = text => services.ui.tr(text);
   const selectionStatusEl = document.getElementById("selectionStatus");

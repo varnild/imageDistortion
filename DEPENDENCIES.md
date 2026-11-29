@@ -37,7 +37,7 @@ Google publishes Apache-2.0 model licensing in its upstream model cards. The mod
 
 | Dependency | Location | When needed |
 | --- | --- | --- |
-| PSD library and its embedded components | `js/vendor/ag-psd-34.2.3.js` | Loaded locally at startup; used for PSD import/export. |
+| PSD library and its embedded components | `js/vendor/ag-psd-34.2.3.js` | Loaded locally at startup for PSD export; the import worker loads its own copy on demand for isolated parsing (15-second timeout). |
 | MediaPipe JavaScript API | `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs` | Face detection. |
 | MediaPipe WebAssembly assets | `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm/` | Face detection. |
 | Face Landmarker model | `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task` | Face detection. |

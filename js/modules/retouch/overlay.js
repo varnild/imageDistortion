@@ -1,6 +1,6 @@
 "use strict";
 /* overlay: editor component. Shared data lives in state; cross-component calls use services. */
-window.ImageEditor.registerModuleComponent("portrait", "overlay", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("retouch", "overlay", ({ state, dom, services }) => {
   const { bctx, overlay, view } = dom;
 
   function drawBrush() {

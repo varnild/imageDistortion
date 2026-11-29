@@ -21,6 +21,7 @@ Object.assign(window.editorMessages.fr, {
   "Settings": "Paramètres", "Done": "Terminé", "Image zoom": "Zoom de l’image",
   "Image information": "Informations sur l’image", "No image loaded": "Aucune image chargée",
   "D: Distort · S: Clone stamp · Shift-click: select features · Space-drag: pan · P: original · Cmd/Ctrl-Z: undo": "D : Déformer · S : Tampon · Maj-clic : sélectionner · Espace-glisser : déplacer · P : original · Cmd/Ctrl-Z : annuler",
+  "Opening PSD…": "Ouverture du PSD…",
   "Image Editor": "Éditeur d’images", "Image loaded.": "Image chargée.",
   "Project saved.": "Projet enregistré.", "Open an image first.": "Ouvrez d’abord une image.",
   "Quality changed — edits preserved.": "Qualité modifiée — retouches conservées.",

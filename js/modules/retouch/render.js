@@ -1,5 +1,5 @@
 "use strict";
-window.ImageEditor.registerModuleComponent("portrait", "renderer", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("retouch", "renderer", ({ state, dom, services }) => {
   const tick = () => new Promise(r => setTimeout(r, 0));
   async function renderCanvas() {
     if (!state.orig) return null;

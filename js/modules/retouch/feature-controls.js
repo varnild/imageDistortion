@@ -1,6 +1,6 @@
 "use strict";
 /* feature-controls: editor component. Shared data lives in state; cross-component calls use services. */
-window.ImageEditor.registerModuleComponent("portrait", "feature-controls", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("retouch", "feature-controls", ({ state, dom, services }) => {
   const { $, view } = dom;
 
   function syncFeather() {

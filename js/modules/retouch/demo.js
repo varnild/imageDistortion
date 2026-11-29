@@ -1,5 +1,5 @@
 "use strict";
-window.ImageEditor.registerModuleComponent("portrait", "demo", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("retouch", "demo", ({ state, dom, services }) => {
   const { $ } = dom;
   const setOriginal = (...args) => services["image-input"].setOriginal(...args);
   function loadGeneratedDemo() {

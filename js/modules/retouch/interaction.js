@@ -1,6 +1,6 @@
 "use strict";
 /* interaction: editor component. Shared data lives in state; cross-component calls use services. */
-window.ImageEditor.registerModuleComponent("portrait", "interaction", ({ state, dom, services, module }) => {
+window.ImageEditor.registerModuleComponent("retouch", "interaction", ({ state, dom, services, module }) => {
   const { overlay, stage, octx } = dom;
   function updateCursor() {
     overlay.style.cursor = state.panning ? "grabbing" : state.spaceDown ? "grab" :

@@ -1,6 +1,6 @@
 "use strict";
 /* geometry: editor component. Shared data lives in state; cross-component calls use services. */
-window.ImageEditor.registerModuleComponent("portrait", "geometry", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("retouch", "geometry", ({ state, dom, services }) => {
 
   function distToSeg(p, a, b) {
     const abx = b.x - a.x, aby = b.y - a.y;

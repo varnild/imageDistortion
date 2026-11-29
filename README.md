@@ -1,6 +1,6 @@
 # Modular Image Editor
 
-A reusable browser-based image-editor shell, currently bundled with a portrait tools module for distortion brushes, clone stamping, and editable facial masks. Refine detected outlines with Bézier controls, combine mask shapes, and exchange editable masks with Photoshop through PSD files.
+A reusable browser-based image-editor shell, currently bundled with a Retouch module for distortion brushes, clone stamping, and editable facial masks. Refine detected outlines with Bézier controls, combine mask shapes, and exchange editable masks with Photoshop through PSD files.
 
 The interface is available in **English and French**. No build step or application server is required.
 
@@ -125,6 +125,12 @@ New PSD exports also embed the editor project in XMP metadata. When the merged p
 
 If Photoshop changed the merged pixels, or the file has no embedded editor data, the merged image becomes the new base and compatible vector masks are imported. This preserves the visible image without applying earlier distortion twice. Flattening or exporting through another application may remove the embedded metadata.
 
+## File-opening limits
+
+Files are processed in the browser. The opener checks signatures rather than trusting a filename or MIME label. Raster import accepts PNG, JPEG, WebP, GIF, and BMP; SVG and other formats are rejected. Files must be nonempty and at most 256 MiB, and source images must fit within 40 megapixels and 30,000 pixels per edge. JPEG dimensions may be swapped by EXIF orientation.
+
+Project imports also check embedded PNG headers, bound mask complexity, and limit decoded edit fields to 256 MiB. PSD import checks its header before parsing and bounds expanded editor metadata to 256 MiB. Large projects that exceed these limits are rejected. PSD parsing runs in a dedicated worker that is terminated after 15 seconds, or immediately on success or failure. Decoded pixels are transferred back to the editor. Worker failure never falls back to parsing on the UI thread. Browser image decoding, project validation, and embedded project restoration remain outside the PSD parsing worker. If your browser blocks workers for local files, use the local HTTP server described above.
+
 ## Limits and compatibility
 
 - **Background removal is not implemented.** Facial masks control distortion regions.
@@ -142,7 +148,7 @@ Third-party components retain their original licenses. See the [dependency tree]
 
 ## Development
 
-The application uses plain HTML, CSS, JavaScript, and Canvas 2D. Shell components register through `window.ImageEditor`; tool implementations register against a module ID. The entry point selects the portrait module, whose manifest assembles the services in dependency order. See [MODULES.md](MODULES.md) for the module contract and how to add other tool types. Paths are stored in original-image coordinates. Canvas compositing evaluates mask coverage for preview, hit testing, and distortion.
+The application uses plain HTML, CSS, JavaScript, and Canvas 2D. Shell components register through `window.ImageEditor`; tool implementations register against a module ID. The entry point selects the Retouch module, whose manifest assembles the services in dependency order. See [MODULES.md](MODULES.md) for the module contract and how to add other tool types. Paths are stored in original-image coordinates. Canvas compositing evaluates mask coverage for preview, hit testing, and distortion.
 
 | Path | Purpose |
 | --- | --- |
@@ -150,7 +156,7 @@ The application uses plain HTML, CSS, JavaScript, and Canvas 2D. Shell component
 | `photo-distortion-editor.css` | Layout and control styles. |
 | `photo-distortion-editor.js` | Application entry point. |
 | `js/` | Generic shell: boot, navigation, settings, image loading, history policy, saving, and PNG downloads. |
-| `js/modules/portrait/` | Portrait tool markup/styles, detection, masks, brushes, rendering, snapshots, and PSD support. |
+| `js/modules/retouch/` | Retouch tool markup/styles, detection, masks, brushes, rendering, snapshots, and PSD support. |
 | `messages-en.js`, `messages-fr.js` | Interface translations. |
 | `js/vendor/` | Bundled PSD library and its license. |
 | `tests/` | Component and real-browser checks. |

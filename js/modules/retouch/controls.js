@@ -1,5 +1,5 @@
 "use strict";
-window.ImageEditor.registerModuleComponent("portrait", "controls", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("retouch", "controls", ({ state, dom, services }) => {
   const { $ } = dom;
   function selectTool(tool) {
     if (state.maskSession) services.masks.cancel();

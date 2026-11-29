@@ -1,5 +1,5 @@
 "use strict";
-window.ImageEditor.registerModuleComponent("portrait", "history", ({ state, services }) => {
+window.ImageEditor.registerModuleComponent("retouch", "history", ({ state, services }) => {
   function capture() {
     return { clone: state.clone?.map(f => f.slice()) || null, features: structuredClone(state.features), x: state.dispX.slice(), y: state.dispY.slice(), tone: state.tone.slice(), w: state.workW, h: state.workH };
   }

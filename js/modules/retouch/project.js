@@ -1,8 +1,9 @@
 /* Portable, versioned projects retain the source image, vector sources and edits.
    Displacement fields are encoded as little-endian float32 to avoid huge JSON arrays. */
 "use strict";
-window.ImageEditor.registerModuleComponent("portrait", "project", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("retouch", "project", ({ state, dom, services }) => {
   const { $ } = dom;
+  const safety = services["file-safety"];
   const FORMAT = "portrait-distortion-project";
   function encode(field) {
     const bytes = new Uint8Array(field.length * 4), data = new DataView(bytes.buffer);
@@ -48,12 +49,12 @@ window.ImageEditor.registerModuleComponent("portrait", "project", ({ state, dom,
         shape: session.shape, point: session.point, draft: session.draft }) : null
     };
   }
-  const point = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
+  const point = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.x) <= 10000000 && Math.abs(p.y) <= 10000000;
   function validMask(mask) {
     return mask && Number.isFinite(mask.feather) && mask.feather >= 0 && mask.feather <= 50 &&
-      Array.isArray(mask.shapes) && mask.shapes.length > 0 && mask.shapes.length <= 1000 &&
-      mask.shapes.every(s => ["union", "subtract", "intersect", "exclude"].includes(s.op) &&
-        Array.isArray(s.nodes) && s.nodes.length >= 3 && s.nodes.length <= 10000 &&
+      Array.isArray(mask.shapes) && mask.shapes.length > 0 && mask.shapes.length <= 100 &&
+      mask.shapes.every(s => s && ["union", "subtract", "intersect", "exclude"].includes(s.op) &&
+        Array.isArray(s.nodes) && s.nodes.length >= 3 && s.nodes.length <= 2000 &&
         s.nodes.every(n => point(n) && point(n.in) && point(n.out)));
   }
   function validate(project) {
@@ -62,12 +63,24 @@ window.ImageEditor.registerModuleComponent("portrait", "project", ({ state, dom,
         !Number.isInteger(w.width) || !Number.isInteger(w.height) || w.width < 1 || w.height < 1 ||
         w.width > 4096 || w.height > 4096 || !Number.isFinite(w.quality) || w.quality < 1 || w.quality > 4096 ||
         !p.image || !Number.isInteger(p.image.width) || !Number.isInteger(p.image.height) ||
-        p.image.width < 1 || p.image.height < 1 || p.image.width * p.image.height > 100000000 ||
-        typeof p.image.png !== "string" || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(p.image.png) ||
+        p.image.width < 1 || p.image.height < 1 || p.image.width * p.image.height > 40000000 ||
+        typeof p.image.png !== "string" || p.image.png.length > safety.FILE_BYTES_MAX || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(p.image.png) ||
         !Array.isArray(p.features) || p.features.length > 100 ||
-        !p.features.every(f => typeof f.name === "string" && Array.isArray(f.pts) && f.pts.length >= 3 && f.pts.every(point) &&
+        !p.features.every(f => f && typeof f.name === "string" && f.name.length <= 256 && Array.isArray(f.pts) && f.pts.length >= 3 && f.pts.length <= 2000 && f.pts.every(point) &&
           (f.eyeCornerIndex === undefined || (Number.isInteger(f.eyeCornerIndex) && f.eyeCornerIndex > 1 && f.eyeCornerIndex < f.pts.length - 1)) &&
           (!f.originalMask || validMask(f.originalMask)) && (!f.mask || validMask(f.mask)))) throw Error("Invalid project");
+    safety.dimensions(p.image.width, p.image.height);
+    const png = p.image.png.slice("data:image/png;base64,".length);
+    const headerBytes = Uint8Array.from(atob(png.slice(0, 44)), c => c.charCodeAt(0));
+    const header = safety.rasterHeader(headerBytes.buffer);
+    if (header.format !== "PNG" || header.width !== p.image.width || header.height !== p.image.height) throw Error("Project image header mismatch");
+    let totalNodes = 0;
+    for (const feature of p.features) {
+      totalNodes += feature.pts.length;
+      for (const mask of [feature.mask, feature.originalMask]) for (const shape of mask?.shapes || []) totalNodes += shape.nodes.length;
+    }
+    for (const shape of p.session?.model?.shapes || []) totalNodes += shape.nodes?.length || 0;
+    if (totalNodes > 20000) throw Error("Project masks are too complex");
     const index = i => Number.isInteger(i) && i >= 0 && i < p.features.length;
     if (!Array.isArray(p.selected) || !p.selected.every(index) ||
         !Array.isArray(p.faceSelection) || !p.faceSelection.every(index) ||
@@ -80,13 +93,15 @@ window.ImageEditor.registerModuleComponent("portrait", "project", ({ state, dom,
     if (p.session && (!index(p.session.index) || !validMask(p.session.model) ||
         !Number.isInteger(p.session.shape) || p.session.shape < 0 || p.session.shape >= p.session.model.shapes.length ||
         !Number.isInteger(p.session.point) || p.session.point < 0 || p.session.point >= p.session.model.shapes[p.session.shape].nodes.length ||
-        (p.session.draft !== null && (!Array.isArray(p.session.draft) || !p.session.draft.every(point))))) throw Error("Invalid editing session");
+        (p.session.draft !== null && (!Array.isArray(p.session.draft) || p.session.draft.length > 2000 || !p.session.draft.every(point))))) throw Error("Invalid editing session");
     const size = w.width * w.height;
+    if (size * 4 * (w.clone ? 7 : 3) > 256 * 1024 * 1024) throw Error("Project edit data exceeds the memory budget");
     if (w.clone && (!Array.isArray(w.clone) || w.clone.length !== 4)) throw Error("Invalid clone layer");
     return { clone: w.clone ? w.clone.map(f => decode(f, size)) : null, x: decode(w.x, size), y: decode(w.y, size), tone: decode(w.tone, size) };
   }
   async function load(project) {
     // Parse and decode everything before replacing the current document.
+    if (typeof project === "string" && project.length > safety.FILE_BYTES_MAX) throw Error("Project is too large");
     const p = typeof project === "string" ? JSON.parse(project) : structuredClone(project);
     const fields = validate(p);
     const image = await new Promise((resolve, reject) => {
@@ -111,7 +126,7 @@ window.ImageEditor.registerModuleComponent("portrait", "project", ({ state, dom,
     for (const button of $("modeSeg").querySelectorAll("button")) button.classList.toggle("on", button.dataset.mode === state.mode);
     if (p.session) {
       state.faceMode = true; services.masks.begin(p.session.index);
-      Object.assign(state.maskSession, p.session, { drag: null });
+      Object.assign(state.maskSession, { index: p.session.index, model: p.session.model, shape: p.session.shape, point: p.session.point, draft: p.session.draft, drag: null });
     }
     services.ui.updateSelectionStatus(); services.workspace.requestFullRender(); services.viewport.applyZoom(p.view.zoom);
     const bounds = dom.overlay.getBoundingClientRect(), stageBounds = dom.stage.getBoundingClientRect();
@@ -127,6 +142,7 @@ window.ImageEditor.registerModuleComponent("portrait", "project", ({ state, dom,
   async function openFile(file) {
     if (/\.psd$/i.test(file?.name || "") || file?.type === "image/vnd.adobe.photoshop") return services["psd-import"].openFile(file);
     try {
+      safety.fileSize(file);
       await load(await file.text());
       state.imageInfo = { name: file.name, format: "Portrait project", bytes: file.size };
       services.ui.updateFilename();

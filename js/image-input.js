@@ -4,6 +4,7 @@ window.ImageEditor.register("image-input", ({ state, dom, services, module }) =>
   const { overlay, $, dropzone } = dom;
 
   function setOriginal(source, info = null) {
+    services["file-safety"].dimensions(source.naturalWidth || source.width, source.naturalHeight || source.height);
     module.definition.resetImage?.({ state, dom, services, module });
     state.orig = source;
     state.imageInfo = info;
@@ -20,25 +21,35 @@ window.ImageEditor.register("image-input", ({ state, dom, services, module }) =>
     services.workspace.fitWorkspace();
   }
 
-  function loadFile(file) {
-    const handler = module.definition.fileHandlers?.find(handler => handler.matches(file));
-    if (handler) return handler.open(file, { services });
-    if (!file || !file.type || !file.type.startsWith("image/")) {
-      services.ui.setStatus("Please choose an image file (PNG, JPG, WEBP, …)");
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      setOriginal(img, { name: file.name, format: file.type.replace("image/", "").toUpperCase(), bytes: file.size });
+  let opening = false;
+  async function loadFile(file) {
+    if (opening) { services.ui.setStatus("A file is already opening. Please wait."); return; }
+    opening = true;
+    let url;
+    try {
+      services["file-safety"].fileSize(file);
+      const handler = module.definition.fileHandlers?.find(handler => handler.matches(file));
+      if (handler) { await handler.open(file, { services }); return; }
+      const header = await services["file-safety"].inspectRaster(file);
+      url = URL.createObjectURL(file);
+      const img = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(Error("Could not decode this image."));
+        image.src = url;
+      });
+      // Decoders can swap JPEG dimensions to apply EXIF orientation.
+      const w = img.naturalWidth, h = img.naturalHeight;
+      if (!((w === header.width && h === header.height) || (w === header.height && h === header.width))) throw Error("Image header and decoded dimensions differ.");
+      setOriginal(img, { name: file.name, format: header.format, bytes: file.size });
       services.ui.setStatus("Image loaded.");
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      services.ui.setStatus("Could not read that image. Browsers support PNG / JPG / WebP — try re-saving as PNG.");
-    };
-    img.src = url;
+    } catch (error) {
+      console.warn("File rejected:", error);
+      services.ui.setStatus("Could not open file: " + error.message);
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+      opening = false;
+    }
   }
 
   $("btnUpload").addEventListener("click", () => $("fileInput").click());

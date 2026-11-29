@@ -1,7 +1,8 @@
 /* Native PSD paths are authoritative on import. Private XMP carries the original
    editor document; Photoshop-edited pixels fall back to the merged PSD image. */
 "use strict";
-window.ImageEditor.registerModuleComponent("portrait", "psd-import", ({ state, dom, services }) => {
+const retouchPsdWorkerUrl = new URL("psd-worker.js", document.currentScript?.src || "http://localhost/js/modules/retouch/psd-import.js");
+window.ImageEditor.registerModuleComponent("retouch", "psd-import", ({ state, dom, services }) => {
   const NS = "https://sebasphot.local/portrait-editor/1.0/";
   function hash(canvas) {
     const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
@@ -26,27 +27,52 @@ window.ImageEditor.registerModuleComponent("portrait", "psd-import", ({ state, d
   }
   async function embedded(xmp) {
     if (!xmp) return null;
+    const limit = services["file-safety"].FILE_BYTES_MAX;
+    if (xmp.length > limit) throw Error("PSD metadata is too large");
     const xml = new DOMParser().parseFromString(xmp, "application/xml");
     const element = xml.getElementsByTagNameNS(NS, "project")[0];
     if (!element) return null;
     let bytes = Uint8Array.from(atob(element.textContent.trim()), c => c.charCodeAt(0));
     if ((xml.getElementsByTagNameNS(NS, "encoding")[0]?.textContent || element.getAttribute("encoding")) === "gzip-base64") {
       const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-      bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+      const reader = stream.getReader(), chunks = [];
+      let size = 0;
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > limit) { await reader.cancel(); throw Error("Expanded PSD metadata is too large"); }
+          chunks.push(value);
+        }
+      } finally { reader.releaseLock(); }
+      bytes = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
     }
     const data = JSON.parse(new TextDecoder().decode(bytes));
-    if (data.version !== 1 || !Array.isArray(data.layers)) throw Error("Invalid embedded editor document");
+    if (data.version !== 1 || !Array.isArray(data.layers) || data.layers.length > 100 || !data.layers.every(layer => layer && Number.isInteger(layer.id) && typeof layer.name === "string" && layer.name.length <= 256)) throw Error("Invalid embedded editor document");
     services.project.validate(data.project);
     return data;
   }
   function allLayers(doc) {
-    const layers = [];
-    const walk = list => { for (const layer of list || []) { if (layer.vectorMask) layers.push(layer); walk(layer.children); } };
-    walk(doc.children); return layers;
+    const layers = [], pending = [...(doc.children || [])];
+    let count = 0;
+    while (pending.length) {
+      if (++count > 1000) throw Error("PSD has too many layers");
+      const layer = pending.pop();
+      if (layer.vectorMask) layers.push(layer);
+      if (layer.children) {
+        if (pending.length + layer.children.length > 1000) throw Error("PSD has too many layers");
+        pending.push(...layer.children);
+      }
+    }
+    return layers;
   }
   function nativeMask(layer, sx = 1, sy = 1) {
     const vector = layer.vectorMask;
     if (!vector || vector.invert || vector.fillStartsWithAllPixels) return null;
+    if (!Array.isArray(vector.paths) || vector.paths.length > 100 || vector.paths.reduce((sum, path) => sum + (path.knots?.length || 0), 0) > 20000) throw Error("PSD mask is too complex");
     const shapes = vector.paths.filter(p => !p.open && p.knots.length >= 3).map(p => ({
       op: p.operation === "combine" || !p.operation ? "union" : p.operation,
       nodes: p.knots.map(k => ({
@@ -79,8 +105,44 @@ window.ImageEditor.registerModuleComponent("portrait", "psd-import", ({ state, d
   function feature(layer, model) {
     return { name: canonicalName(layer.name), pts: model.shapes[0].nodes.map(n => ({ x: n.x, y: n.y })), originalMask: structuredClone(model), mask: model };
   }
+  function parseInWorker(buffer) {
+    return new Promise((resolve, reject) => {
+      let worker, timer;
+      const finish = (error, doc) => {
+        clearTimeout(timer);
+        if (worker) {
+          worker.onmessage = worker.onerror = worker.onmessageerror = null;
+          worker.terminate();
+        }
+        if (error) reject(error); else resolve(doc);
+      };
+      try {
+        worker = new Worker(retouchPsdWorkerUrl);
+        timer = setTimeout(() => finish(Error("PSD parsing timed out after 15 seconds.")), 15000);
+        worker.onerror = event => { event.preventDefault?.(); finish(Error("PSD worker failed. Serve the editor over HTTP if local-file workers are blocked.")); };
+        worker.onmessageerror = () => finish(Error("Could not read PSD worker output."));
+        worker.onmessage = ({data}) => {
+          if (!data?.ok) { finish(Error(data?.error || "Could not parse PSD.")); return; }
+          finish(null, data.doc);
+        };
+        // Transfer ownership instead of duplicating the input's memory.
+        worker.postMessage(buffer, [buffer]);
+      } catch (error) { finish(error); }
+    });
+  }
   async function load(buffer) {
-    const doc = window.agPsd.readPsd(buffer, { skipThumbnail: true, skipLayerImageData: true, skipLinkedFilesData: true });
+    if (buffer.byteLength > services["file-safety"].FILE_BYTES_MAX) throw Error("PSD is too large");
+    services["file-safety"].psdHeader(buffer);
+    services.ui.setStatus("Opening PSD…");
+    const doc = await parseInWorker(buffer);
+    services["file-safety"].dimensions(doc.width, doc.height);
+    const image = doc.imageData;
+    if (!image || image.width !== doc.width || image.height !== doc.height || image.data.length !== doc.width * doc.height * 4) throw Error("Invalid PSD worker output");
+    doc.canvas = document.createElement("canvas");
+    doc.canvas.width = doc.width; doc.canvas.height = doc.height;
+    const pixels = new ImageData(doc.width, doc.height); pixels.data.set(image.data);
+    doc.canvas.getContext("2d").putImageData(pixels, 0, 0);
+    delete doc.imageData;
     if (!doc.canvas || doc.width < 1 || doc.height < 1 || doc.width > 30000 || doc.height > 30000) throw Error("PSD has no supported merged image");
     const layers = allLayers(doc);
     let data = null;
@@ -135,12 +197,13 @@ window.ImageEditor.registerModuleComponent("portrait", "psd-import", ({ state, d
   }
   async function openFile(file) {
     try {
+      services["file-safety"].fileSize(file);
       const result = await load(await file.arrayBuffer());
       state.imageInfo = { name: file.name, format: "PSD", bytes: file.size };
       services.ui.updateFilename();
       return result;
     }
-    catch (error) { console.error(error); services.ui.setStatus("Could not open PSD. Choose a valid PSD with a merged image."); }
+    catch (error) { console.error(error); services.ui.setStatus("Could not open PSD: " + error.message); }
   }
   return { metadata, embedded, nativeMask, sameMask, load, openFile };
 });

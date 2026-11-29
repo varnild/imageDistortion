@@ -48,7 +48,13 @@ class Element {
     }, { get(target, name) { return target[name] || (() => {}); } });
     return this.context;
   }
-  toDataURL() { return "data:image/png;base64,simulated"; }
+  toDataURL() {
+    const header = Buffer.alloc(33);
+    Buffer.from([137,80,78,71,13,10,26,10]).copy(header);
+    header.writeUInt32BE(13,8); header.write("IHDR",12);
+    header.writeUInt32BE(this.width,16); header.writeUInt32BE(this.height,20);
+    return "data:image/png;base64," + header.toString("base64");
+  }
 }
 
 function boot(fixture = null) {
@@ -64,7 +70,7 @@ function boot(fixture = null) {
     createElement: () => new Element(), createTextNode: text => ({ textContent: text })
   });
   const window = new Element();
-  const context = vm.createContext({ window, document, console, setTimeout, URL,
+  const context = vm.createContext({ window, document, console, setTimeout, clearTimeout, URL, TextEncoder, TextDecoder, Blob, Response, DecompressionStream,
     structuredClone, btoa, atob, Path2D: class {moveTo(){} bezierCurveTo(){} closePath(){}}, Option: class {}, Image: Element, NodeFilter: { SHOW_TEXT: 4 },
     ImageData: class { constructor(width, height) { this.width = width; this.height = height; this.data = new Uint8ClampedArray(width * height * 4); } }
   });
@@ -73,7 +79,7 @@ function boot(fixture = null) {
   let app;
   for (const script of scripts) {
     if (script === "local-demo-private.js") continue;
-    if (fixture && (script.includes("/modules/portrait/") || script.includes("/vendor/"))) continue;
+    if (fixture && (script.includes("/modules/retouch/") || script.includes("/vendor/"))) continue;
     if (fixture && script === "photo-distortion-editor.js") {
       vm.runInContext(fixture, context);
       app = window.ImageEditor.start({ module: "test-tools" });
@@ -88,13 +94,13 @@ function boot(fixture = null) {
     }
   }
   app.services["image-input"].setOriginal({ width: 16, height: 16 });
-  return { ...app, $, window };
+  return { ...app, $, window, context };
 }
 
 test("all scripts load; startup and component registration are guarded", () => {
   const app = boot();
   assert.equal(app.state.workW, 16);
-  assert.equal(Object.keys(app.services).length, 17);
+  assert.equal(Object.keys(app.services).length, 18);
   assert.throws(() => app.window.PortraitEditor.start([]), /already started/);
   assert.throws(() => app.window.PortraitEditor.register("ui", () => {}), /Duplicate/);
 });
@@ -369,7 +375,7 @@ window.ImageEditor.registerModuleComponent("test-tools", "renderer", ({state}) =
 }));
 `;
 
-test("generic shell supports a different module without loading portrait tooling", async () => {
+test("generic shell supports a different module without loading Retouch tooling", async () => {
   const { state, services, module, $, window } = boot(genericModule);
   assert.equal(module.id, "test-tools");
   assert.equal(state.features, undefined);
@@ -392,4 +398,159 @@ test("generic shell supports a different module without loading portrait tooling
   services["image-input"].setOriginal({width:8,height:8}, {name:"another.png"});
   assert.equal(state.amount, 0); assert.equal(state.history.length, 0);
   assert.equal($("imageFilename").textContent, "another.png");
+});
+
+test("file guards reject spoofed types and oversized dimensions before decoding", async () => {
+  const { state, services } = boot();
+  const safety = services["file-safety"], original = state.orig;
+  assert.throws(() => safety.fileSize({size: safety.FILE_BYTES_MAX+1}), /256 MB/);
+  assert.throws(() => safety.fileSize({size: 0}), /nonempty/);
+  assert.throws(() => safety.rasterHeader(new TextEncoder().encode('<svg onload="alert(1)"/>').buffer), /Unsupported/);
+  const png = Buffer.from(new Element().toDataURL().split(",")[1], "base64");
+  const asBuffer = bytes => Uint8Array.from(bytes).buffer;
+  assert.equal(safety.rasterHeader(asBuffer(png)).format, "PNG");
+  png.writeUInt32BE(100000,16);
+  assert.throws(() => safety.rasterHeader(asBuffer(png)), /dimensions/);
+  const psd = Buffer.alloc(26); psd.write("8BPS"); psd.writeUInt16BE(1,4);
+  psd.writeUInt32BE(10000,14); psd.writeUInt32BE(10000,18);
+  assert.throws(() => safety.psdHeader(asBuffer(psd)), /dimensions/);
+  psd.writeUInt32BE(10,14); psd.writeUInt32BE(10,18);
+  assert.doesNotThrow(() => safety.psdHeader(asBuffer(psd)));
+  await services["image-input"].loadFile({size:safety.FILE_BYTES_MAX+1,name:"huge.portrait"});
+  assert.equal(state.orig, original);
+});
+
+test("project rejects forged embedded PNG dimensions and excessive mask complexity", () => {
+  const { services } = boot();
+  const project = services.project.snapshot();
+  assert.doesNotThrow(() => services.project.validate(project));
+  project.image.width++;
+  assert.throws(() => services.project.validate(project), /header mismatch/);
+  project.image.width--;
+  project.features = [{name:"Unsafe", pts:Array.from({length:2001}, () => ({x:0,y:0}))}];
+  assert.throws(() => services.project.validate(project), /Invalid project/);
+});
+
+test("PSD dimensions are rejected before invoking the parser", async () => {
+  const { services, window } = boot();
+  let parsed = false;
+  window.agPsd = {readPsd() {parsed = true;}};
+  const data = new ArrayBuffer(26), header = new DataView(data);
+  header.setUint32(0,0x38425053); header.setUint16(4,1);
+  header.setUint32(14,30000); header.setUint32(18,30000);
+  await assert.rejects(services["psd-import"].load(data), /dimensions/);
+  assert.equal(parsed, false);
+});
+
+test("compressed PSD metadata is bounded while streaming", async () => {
+  const { services, context } = boot();
+  const compressed = require("node:zlib").gzipSync(Buffer.from("x".repeat(1024))).toString("base64");
+  context.DOMParser = class {
+    parseFromString() { return {getElementsByTagNameNS(ns,name) {
+      return name === "project" ? [{textContent:compressed}] : [{textContent:"gzip-base64"}];
+    }}; }
+  };
+  services["file-safety"].FILE_BYTES_MAX = 64;
+  await assert.rejects(services["psd-import"].embedded("<x/>"), /Expanded PSD metadata/);
+});
+
+test("overlapping opens cannot overwrite the current image", async () => {
+  const { services, state } = boot();
+  const original = state.orig;
+  let calls = 0, rejectHeader;
+  services["file-safety"].inspectRaster = () => { calls++; return new Promise((resolve,reject) => {rejectHeader=reject;}); };
+  const pending = services["image-input"].loadFile({name:"first.png",size:100});
+  await services["image-input"].loadFile({name:"second.png",size:100});
+  assert.equal(calls,1);
+  rejectHeader(Error("Invalid header")); await pending;
+  assert.equal(state.orig,original);
+});
+
+function psdFixture(withMask = false) {
+  const ag = require(path.join(root,"js/vendor/ag-psd-34.2.3.js"));
+  ag.initializeCanvas(() => {throw Error("Unexpected canvas allocation");}, (width,height) => ({width,height,data:new Uint8ClampedArray(width*height*4)}));
+  const imageData = {width:2,height:2,data:new Uint8ClampedArray([255,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255])};
+  const knots = [[0,0],[2,0],[1,2]].map(([x,y])=>({linked:false,points:[x,y,x,y,x,y]}));
+  const children = withMask ? [{name:"Test mask",imageData,vectorMask:{fillStartsWithAllPixels:false,paths:[{open:false,operation:"combine",fillRule:"non-zero",knots}]}}] : [];
+  return ag.writePsd({width:2,height:2,imageData,children});
+}
+
+// Run the actual browser worker source and bundled parser in an isolated Node worker.
+function realPsdWorker(context, tracked) {
+  const {Worker: NodeWorker} = require("node:worker_threads");
+  context.Worker = class {
+    constructor() {
+      this.worker = new NodeWorker(`
+        const {parentPort,workerData} = require('node:worker_threads');
+        const vm=require('node:vm'), fs=require('node:fs'), path=require('node:path');
+        const sandbox={ArrayBuffer,Uint8Array,Uint8ClampedArray,DataView,console};
+        sandbox.self=sandbox;
+        const ctx=vm.createContext(sandbox);
+        sandbox.importScripts=(url)=>vm.runInContext(fs.readFileSync(path.resolve(path.dirname(workerData),url),'utf8'),ctx);
+        sandbox.postMessage=(data,transfer)=>parentPort.postMessage(data,transfer);
+        vm.runInContext(fs.readFileSync(workerData,'utf8'),ctx);
+        parentPort.on('message',data=>sandbox.onmessage({data}));
+      `, {eval:true,workerData:path.join(root,"js/modules/retouch/psd-worker.js")});
+      this.worker.on("message", data => this.onmessage?.({data}));
+      this.worker.on("error", error => this.onerror?.(error));
+      tracked.push(this);
+    }
+    postMessage(data,transfer) {this.worker.postMessage(data,transfer);}
+    terminate() {this.terminated=true; this.worker.terminate();}
+  };
+}
+
+test("actual PSD parser runs in a worker and returns transferable pixels", async () => {
+  const {services,state,context,window} = boot(), workers=[];
+  realPsdWorker(context,workers);
+  window.agPsd = {readPsd() {throw Error("Main-thread parser must never run");}};
+  const buffer=psdFixture();
+  const result=await services["psd-import"].load(buffer);
+  assert.equal(result.exact,false);
+  assert.equal(buffer.byteLength,0,"input buffer transferred rather than copied");
+  assert.equal(state.orig.width,2); assert.equal(state.orig.height,2);
+  assert.deepEqual(Array.from(state.orig.pixels.data),[255,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255]);
+  assert.equal(workers[0].terminated,true);
+});
+
+test("worker parser failure preserves the current image and terminates", async () => {
+  const {services,state,context} = boot(), original=state.orig, workers=[];
+  realPsdWorker(context,workers);
+  await assert.rejects(services["psd-import"].load(psdFixture().slice(0,26)));
+  assert.equal(state.orig,original); assert.equal(workers[0].terminated,true);
+});
+
+test("PSD parsing timeout terminates the worker and preserves the current image", async () => {
+  const {services,state,context} = boot(), original=state.orig;
+  let worker, timeout;
+  context.Worker=class {
+    constructor() {worker=this;}
+    postMessage() {}
+    terminate() {this.terminated=true;}
+  };
+  context.setTimeout=(callback,ms)=>{timeout=ms;queueMicrotask(callback);return 1;};
+  context.clearTimeout=()=>{};
+  await assert.rejects(services["psd-import"].load(psdFixture()), /timed out/);
+  assert.equal(timeout,15000); assert.equal(worker.terminated,true);
+  assert.equal(worker.onmessage,null); assert.equal(state.orig,original);
+});
+
+test("PSD worker startup errors fail closed without synchronous parsing", async () => {
+  const {services,state,context,window} = boot(), original=state.orig;
+  context.Worker=class {constructor(){throw Error("Worker blocked");}};
+  window.agPsd={readPsd(){assert.fail("Must not fall back to main-thread parsing");}};
+  await assert.rejects(services["psd-import"].load(psdFixture()), /Worker blocked/);
+  assert.equal(state.orig,original);
+});
+
+
+test("PSD worker preserves native vector masks for editable import", async () => {
+  const {services,state,context} = boot(), workers=[];
+  realPsdWorker(context,workers);
+  await services["psd-import"].load(psdFixture(true));
+  assert.equal(state.features.length,1);
+  assert.equal(state.features[0].name,"Test mask");
+  assert.equal(state.features[0].mask.shapes[0].nodes.length,3);
+  assert.equal(state.features[0].mask.shapes[0].nodes[1].x,2);
+  assert.equal(workers[0].terminated,true);
 });

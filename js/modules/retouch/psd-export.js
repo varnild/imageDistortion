@@ -1,6 +1,6 @@
 /* Photoshop export uses native vector masks, not flattened outline drawings. */
 "use strict";
-window.ImageEditor.registerModuleComponent("portrait", "psd-export", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("retouch", "psd-export", ({ state, dom, services }) => {
   const { $ } = dom;
   function vectorMask(model, sx, sy) {
     return {

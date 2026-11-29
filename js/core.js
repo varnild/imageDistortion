@@ -23,7 +23,7 @@
     if (started) throw new Error("The editor has already started.");
     const definition = modules.get(options.module);
     if (!definition) throw Error("Unknown editor module: " + options.module);
-    const order = options.components || definition.components;
+    const order = ["file-safety", ...(options.components || definition.components)];
     const $ = id => document.getElementById(id);
     const view = $("view"), overlay = $("overlay");
     const dom = { $, view, overlay, frame: $("frame"), stage: $("stage"),
