@@ -6,7 +6,7 @@ The interface is available in **English and French**. No build step or applicati
 
 ## Quick start
 
-1. Open **`photo-distortion-editor.html`** in a modern desktop browser. This is the main editor; `distortion.html` is an older standalone version.
+1. Open **`photo-distortion-editor.html`** in a modern desktop browser.
 2. Choose **Upload image**, drop a photo onto the canvas, or paste an image. **Try demo** loads a generated portrait.
 3. Drag on the image to use the distortion brush, or choose **Detect face** to work on individual facial features.
 4. Use **Save project** to keep your editable work, or download a PNG or PSD.

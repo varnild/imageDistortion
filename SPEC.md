@@ -15,7 +15,6 @@ A single-page "photo distortion editor": load (or generate) a portrait, drag on 
 | `photo-distortion-editor.html` | Main app markup: scrollable left control sidebar, stage/dropzone/frame with `#view` + `#overlay` canvases, status and shortcut help | — |
 | `photo-distortion-editor.css` | Dark UI styles for the sidebar/canvas layout, controls, and dropzone | — |
 | `photo-distortion-editor.js` | **All logic** — one IIFE + `"use strict"`, ~800 lines | 798 lines |
-| `distortion.html` / `distortion.css` | Legacy standalone "Image Distortion Mesh (4×4)" demo — **not** the main app; do not confuse or edit unless asked | html is one long line (0 newlines), css 22 lines |
 | `prompt-1/2/3-*.md` | Task specs for already-implemented features (region mask, eye-anchored brush, selection UX polish). **Stale context**: they describe a single self-contained HTML file; the code is actually split across .html/.css/.js. Do not treat them as current docs. | — |
 
 ## Main app architecture (`photo-distortion-editor.js`, IIFE)
