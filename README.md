@@ -134,6 +134,12 @@ If Photoshop changed the merged pixels, or the file has no embedded editor data,
 - Automatic face detection and mask placement may need manual correction.
 - Browser tests and an independent PSD reader validate the file structure and masks. Direct testing in Photoshop has not been performed.
 
+## License and dependencies
+
+Copyright © 2026 Sebastien Varnild. The editor's first-party code is licensed under the **GNU General Public License, version 3 or any later version** (`GPL-3.0-or-later`). See [LICENSE](LICENSE) for the full terms. The software is provided without warranty, as described in that license.
+
+Third-party components retain their original licenses. See the [dependency tree](DEPENDENCIES.md) for versions and loading behavior, and [third-party notices](THIRD_PARTY_NOTICES.md) for attribution and license texts.
+
 ## Development
 
 The application uses plain HTML, CSS, JavaScript, and Canvas 2D. Components register through `window.PortraitEditor`; the entry point starts them in dependency order. Paths are stored in original-image coordinates. Canvas compositing evaluates mask coverage for preview, hit testing, and distortion.
