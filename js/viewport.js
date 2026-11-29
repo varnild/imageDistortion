@@ -1,5 +1,5 @@
 "use strict";
-window.PortraitEditor.register("viewport", ({ state, dom, services }) => {
+window.ImageEditor.register("viewport", ({ state, dom, services }) => {
   const ZMIN = 1, ZMAX = 8;
   const { $, stage, view, overlay, frame } = dom;
   const content = $("viewportContent");

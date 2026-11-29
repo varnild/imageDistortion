@@ -1,7 +1,7 @@
 /* Native PSD paths are authoritative on import. Private XMP carries the original
    editor document; Photoshop-edited pixels fall back to the merged PSD image. */
 "use strict";
-window.PortraitEditor.register("psd-import", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("portrait", "psd-import", ({ state, dom, services }) => {
   const NS = "https://sebasphot.local/portrait-editor/1.0/";
   function hash(canvas) {
     const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
@@ -134,7 +134,12 @@ window.PortraitEditor.register("psd-import", ({ state, dom, services }) => {
     return { exact: !!exact, skipped };
   }
   async function openFile(file) {
-    try { return await load(await file.arrayBuffer()); }
+    try {
+      const result = await load(await file.arrayBuffer());
+      state.imageInfo = { name: file.name, format: "PSD", bytes: file.size };
+      services.ui.updateFilename();
+      return result;
+    }
     catch (error) { console.error(error); services.ui.setStatus("Could not open PSD. Choose a valid PSD with a merged image."); }
   }
   return { metadata, embedded, nativeMask, sameMask, load, openFile };

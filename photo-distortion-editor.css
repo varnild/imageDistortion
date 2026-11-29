@@ -3,6 +3,7 @@
   --text: #e8ebf2; --dim: #8b93a7; --accent: #5b8cff;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { height: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
@@ -10,6 +11,28 @@ body {
   overflow: hidden;
 }
 .editor-layout { height: 100%; display: flex; }
+.image-workspace { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.image-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--dim); font-size: 12.5px; }
+.image-filename { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.image-toolbar > .seg { flex-shrink: 0; }
+.sidebar-actions { display: flex; gap: 5px; margin-bottom: 14px; }
+.history-actions { display: flex; gap: 5px; }
+.history-actions button { flex: 1; padding: 6px 4px; }
+.save-export > button { width: 100%; }
+.save-export details { margin-top: 12px; }
+.save-export summary { cursor: pointer; color: var(--dim); font-size: 12.5px; padding: 4px 0; }
+.save-export details[open] summary { margin-bottom: 8px; }
+#moduleExports { display: contents; }
+.sidebar-actions button { flex: 1; min-width: 0; padding: 6px 4px; font-size: 11px; white-space: nowrap; }
+#settingsDialog { width: min(360px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); }
+#settingsDialog::backdrop { background: rgb(0 0 0 / 55%); }
+#settingsDialog h2 { margin: 0 0 20px; font-size: 18px; }
+#settingsDialog form { margin-top: 24px; display: flex; justify-content: flex-end; }
+#settingsDialog { max-height: calc(100vh - 32px); overflow-y: auto; }
+#settingsDialog h3 { font-size: 13px; color: var(--dim); }
+.image-info { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 16px; margin-bottom: 24px; font-size: 12.5px; }
+.image-info dt { color: var(--dim); }
+.image-info dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .sidebar { width: clamp(220px, 25vw, 320px); flex: 0 0 auto; overflow-y: auto; overscroll-behavior: contain; padding: 16px; background: var(--panel); border-right: 1px solid var(--line); }
 .sidebar-title { padding: 1px 0 14px; font-size: 15px; font-weight: 650; letter-spacing: .3px; }
 .language-control { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 14px; color: var(--dim); font-size: 12px; }
@@ -30,25 +53,13 @@ button:hover, select:hover { border-color: var(--accent); }
 button:active { transform: translateY(1px); }
 button.primary { background: var(--accent); border-color: transparent; color: #fff; }
 .button-stack button, .action-grid button { width: 100%; }
-#btnDetectEyes.on { background: var(--accent); border-color: transparent; color: #fff; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg button { flex: 1; border: none; border-radius: 0; padding: 6px 8px; color: var(--dim); }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button.on { background: var(--accent); color: #fff; }
-#modeSeg { flex-wrap: wrap; }
 .action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .action-grid .primary { grid-column: 1 / -1; }
 .feature-help { color: var(--dim); font-size: 12px; margin: 0 0 10px; }
-.feature-list { display: grid; gap: 6px; margin-bottom: 12px; }
-.feature-list label { display: flex; align-items: center; gap: 8px; }
-.feature-list input { accent-color: var(--accent); }
-.angle-controls { display: flex; align-items: center; gap: 8px; }
-.angle-controls input { width: 54px; padding: 4px; color: var(--text); background: #20242e; border: 1px solid var(--line); border-radius: 6px; text-align: center; font: inherit; }
-.angle-dial { position: relative; width: 76px; height: 76px; padding: 0; border: 2px solid var(--line); border-radius: 50%; background: #20242e; touch-action: none; }
-.angle-dial::after { content: ""; position: absolute; width: 8px; height: 8px; left: 50%; top: 50%; border-radius: 50%; background: var(--accent); transform: translate(-50%, -50%); }
-.angle-hand { position: absolute; left: calc(50% - 2px); bottom: 50%; width: 4px; height: 28px; border-radius: 4px; background: var(--accent); transform-origin: 50% 100%; transform: rotate(var(--angle, 0deg)); }
-.angle-dial:active { transform: none; }
-#applyFeature { width: 100%; margin-top: 10px; }
 button:disabled, input:disabled { opacity: .5; cursor: not-allowed; }
 #stage {
   flex: 1; min-width: 0; display: flex;
@@ -69,7 +80,7 @@ button:disabled, input:disabled { opacity: .5; cursor: not-allowed; }
 }
 #overlay {
   position: absolute; inset: 0; width: 100%; height: 100%;
-  cursor: none; touch-action: none; user-select: none; -webkit-user-select: none;
+  touch-action: none; user-select: none; -webkit-user-select: none;
 }
 .sidebar-status { border-top: 1px solid var(--line); padding-top: 10px; }
 footer { margin-top: 10px; padding-top: 10px; color: var(--dim); font-size: 11.5px; border-top: 1px solid var(--line); }
@@ -78,8 +89,6 @@ footer kbd {
   border-radius: 5px; padding: 1px 6px; font: 11px/1.4 ui-monospace, monospace; color: var(--text);
 }
 #status { font-size: 12.5px; color: var(--dim); min-height: 18px; }
-#selectionStatus { font-size: 12px; color: var(--dim); padding-top: 2px; min-height: 16px; letter-spacing: .02em; }
-#selectionStatus.on { color: var(--accent, #5b8cff); font-weight: 600; }
 
 /* Tip line inside the dropzone */
 .tip { margin-top: 8px; font-size: 12.5px; }
@@ -89,12 +98,7 @@ footer kbd {
   #stage { padding: 14px; }
   .sidebar-title { font-size: 13px; }
 }
-.feature-row{display:flex;align-items:center;gap:8px;padding:5px;border-radius:6px}.feature-row label{flex:1}.feature-row button{font-size:12px;padding:5px 8px}.feature-row.editing{background:#234b55;outline:1px solid #52f1c0}#maskControls{display:flex;flex-wrap:wrap;gap:8px}#maskControls[hidden]{display:none}#maskControls p,#maskControls label{width:100%}#maskControls p{font-size:12px}#maskControls input{width:100%}
 /* Keep the vector pointer visible; the distortion brush hides the native cursor. */
-#overlay.mask-editing { cursor: crosshair; }
-#maskControls { padding: 12px; background: #122c2c; border: 1px solid #52f1c0; border-radius: 8px; }
-.mask-tool-title { display: block; width: 100%; color: #83ffdb; font-size: 14px; }
-#maskControls button.on { background: #276552; border-color: #83ffdb; color: #fff; }
 /* The scrollable canvas margin supports zooming around any image point. */
 #stage { padding: 0; overflow-anchor: none; }
 #stage.has-image { overflow: scroll; }

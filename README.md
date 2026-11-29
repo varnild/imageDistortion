@@ -1,13 +1,13 @@
-# Portrait Distortion Editor
+# Modular Image Editor
 
-A browser-based photo editor for reshaping portraits with distortion brushes and editable facial masks. Refine detected outlines with Bézier controls, combine mask shapes, and exchange editable masks with Photoshop through PSD files.
+A reusable browser-based image-editor shell, currently bundled with a portrait tools module for distortion brushes, clone stamping, and editable facial masks. Refine detected outlines with Bézier controls, combine mask shapes, and exchange editable masks with Photoshop through PSD files.
 
 The interface is available in **English and French**. No build step or application server is required.
 
 ## Quick start
 
 1. Open **`photo-distortion-editor.html`** in a modern desktop browser.
-2. Choose **Upload image**, drop a photo onto the canvas, or paste an image. **Try demo** loads a generated portrait.
+2. Choose **Open**, drop a photo onto the canvas, or paste an image. **Try demo** loads a generated portrait.
 3. Drag on the image to use the distortion brush, or choose **Detect face** to work on individual facial features.
 4. Use **Save project** to keep your editable work, or download a PNG or PSD.
 
@@ -102,7 +102,7 @@ Single-key canvas shortcuts apply when a form control is not focused. Zoom and p
 | `.psd` | Working with Photoshop and returning to this editor | Rendered image layers and native vector masks, plus embedded editor data in new exports. |
 | `.png` | Sharing the finished image | Rendered pixels; no editable masks or editor state. |
 
-**Save project** downloads a `.portrait` file. **Open project** accepts `.portrait` and `.psd`; either can also be dropped onto the editor. **Upload image** accepts PSD files as well as browser-supported image formats such as PNG, JPEG, and WebP.
+**Save project** downloads a `.portrait` file. **Open** accepts projects, PSD files, and browser-supported image formats such as PNG, JPEG, and WebP. These can also be dropped onto the editor.
 
 Work is held in the current browser page until you save it. Undo/Redo history is not saved in either project format and starts fresh on import.
 
@@ -142,14 +142,15 @@ Third-party components retain their original licenses. See the [dependency tree]
 
 ## Development
 
-The application uses plain HTML, CSS, JavaScript, and Canvas 2D. Components register through `window.PortraitEditor`; the entry point starts them in dependency order. Paths are stored in original-image coordinates. Canvas compositing evaluates mask coverage for preview, hit testing, and distortion.
+The application uses plain HTML, CSS, JavaScript, and Canvas 2D. Shell components register through `window.ImageEditor`; tool implementations register against a module ID. The entry point selects the portrait module, whose manifest assembles the services in dependency order. See [MODULES.md](MODULES.md) for the module contract and how to add other tool types. Paths are stored in original-image coordinates. Canvas compositing evaluates mask coverage for preview, hit testing, and distortion.
 
 | Path | Purpose |
 | --- | --- |
 | `photo-distortion-editor.html` | Main interface and script loading. |
 | `photo-distortion-editor.css` | Layout and control styles. |
 | `photo-distortion-editor.js` | Application entry point. |
-| `js/` | Detection, masks, brushes, viewport, history, project files, and exports. |
+| `js/` | Generic shell: boot, navigation, settings, image loading, history policy, saving, and PNG downloads. |
+| `js/modules/portrait/` | Portrait tool markup/styles, detection, masks, brushes, rendering, snapshots, and PSD support. |
 | `messages-en.js`, `messages-fr.js` | Interface translations. |
 | `js/vendor/` | Bundled PSD library and its license. |
 | `tests/` | Component and real-browser checks. |
@@ -170,6 +171,6 @@ PSD support uses the bundled **ag-psd 34.2.3** library. See [the vendor notes](j
 
 ### Clone stamp
 
-Choose **Clone stamp** in the Tool menu. Alt/Option-click the image to choose a source, then click or drag to paint sampled pixels. Radius controls brush size; opacity controls blending; hardness controls edge softness. The yellow cross marks the source. Aligned source keeps the source offset across strokes; disable it to restart from the sampled point each stroke.
+Choose the **Clone stamp** button (S). Alt/Option-click the image to choose a source, then click or drag to paint sampled pixels. Radius controls brush size; opacity controls blending; hardness controls edge softness. Blend mode offers Normal, Multiply, Screen, Darken, and Lighten. The yellow cross marks the source. Aligned source keeps the source offset across strokes; disable it to restart from the sampled point each stroke.
 
 Clone strokes support undo/redo and reset, survive quality changes, and are included in saved projects, PNGs, and PSDs. Cloning samples the visible image at the start of each stroke. Clone paint sits above distortion edits; subsequent distortions affect the image below it.

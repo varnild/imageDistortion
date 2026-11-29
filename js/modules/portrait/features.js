@@ -1,6 +1,6 @@
 "use strict";
 /* features: editor component. Shared data lives in state; cross-component calls use services. */
-window.PortraitEditor.register("features", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("portrait", "features", ({ state, dom, services }) => {
   const { view, overlay, bctx, $ } = dom;
 
   const LEFT_EYE = [362, 398, 384, 385, 386, 387, 388, 466, 263, 249, 390, 373, 374, 380, 381, 382];

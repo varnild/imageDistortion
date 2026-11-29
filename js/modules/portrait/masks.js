@@ -1,7 +1,7 @@
 /* Editable source paths in natural image coordinates; Boolean coverage is rasterized
    at workspace resolution, shared by preview, picking and distortion. */
 "use strict";
-window.PortraitEditor.register("masks", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("portrait", "masks", ({ state, dom, services }) => {
   const { $, overlay, bctx, view } = dom;
   const clone = x => structuredClone(x);
   const canvas = () => { const c = document.createElement("canvas"); c.width = state.workW; c.height = state.workH; return c; };

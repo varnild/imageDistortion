@@ -1,6 +1,6 @@
 "use strict";
 /* brushes: editor component. Shared data lives in state; cross-component calls use services. */
-window.PortraitEditor.register("brushes", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("portrait", "brushes", ({ state, dom, services }) => {
   const { view } = dom;
 
   function applyDrag(x, y, dx, dy) {
@@ -138,6 +138,7 @@ window.PortraitEditor.register("brushes", ({ state, dom, services }) => {
     const r=Math.max(1, state.radius*W/Math.max(1, view.getBoundingClientRect().width));
     const steps=Math.max(1, Math.ceil(Math.hypot(dx,dy)/Math.max(.5,r*.15)));
     const opacity=Number(dom.$("cloneOpacity").value)/100, hard=Number(dom.$("cloneHardness").value)/100;
+    const blend = dom.$("cloneBlend").value;
     for(let step=1;step<=steps;step++) {
       const cx=x-dx+dx*step/steps, cy=y-dy+dy*step/steps;
       for(let py=Math.max(0,Math.floor(cy-r));py<=Math.min(H-1,Math.ceil(cy+r));py++) {
@@ -149,7 +150,17 @@ window.PortraitEditor.register("brushes", ({ state, dom, services }) => {
           const j=(sy*W+sx)*4, i=py*W+px;
           const edge=t<=hard?1:1-(t-hard)/Math.max(.0001,1-hard);
           const a=opacity*edge*edge*(3-2*edge)*state.cloneStroke[j+3]/255;
-          for(let ch=0;ch<3;ch++) state.clone[ch][i]=state.cloneStroke[j+ch]*a+state.clone[ch][i]*(1-a);
+          for(let ch=0;ch<3;ch++) {
+            const source = state.cloneStroke[j+ch], target = state.cloneStroke[i*4+ch];
+            let color = source;
+            if (blend === "multiply") color = source * target / 255;
+            else if (blend === "screen") color = 255 - (255-source) * (255-target) / 255;
+            else if (blend === "darken") color = Math.min(source, target);
+            else if (blend === "lighten") color = Math.max(source, target);
+            const targetAlpha = state.cloneStroke[i*4+3] / 255;
+            color = source * (1-targetAlpha) + color * targetAlpha;
+            state.clone[ch][i]=color*a+state.clone[ch][i]*(1-a);
+          }
           state.clone[3][i]=a+state.clone[3][i]*(1-a);
         }
       }

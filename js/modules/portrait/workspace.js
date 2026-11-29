@@ -1,6 +1,6 @@
 "use strict";
 /* workspace: editor component. Shared data lives in state; cross-component calls use services. */
-window.PortraitEditor.register("workspace", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("portrait", "workspace", ({ state, dom, services }) => {
   const { view, overlay, octx, dropzone, frame } = dom;
 
   function fitWorkspace() {

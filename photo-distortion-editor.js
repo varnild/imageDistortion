@@ -1,21 +1,3 @@
-/* Application entry point. Component implementations live in js/. */
+/* Select the tool module; the reusable shell is assembled by its component manifest. */
 "use strict";
-window.PortraitEditor.start([
-  "ui",
-  "geometry",
-  "workspace",
-  "brushes",
-  "features",
-  "masks",
-  "overlay",
-  "viewport",
-  "history",
-  "image-input",
-  "feature-controls",
-  "controls",
-  "interaction",
-  "export",
-  "project",
-  "psd-export",
-  "psd-import"
-]);
+window.ImageEditor.start({ module: "portrait" });

@@ -51,7 +51,7 @@ class Element {
   toDataURL() { return "data:image/png;base64,simulated"; }
 }
 
-function boot() {
+function boot(fixture = null) {
   const nodes = new Map();
   const $ = id => {
     if (!nodes.has(id)) nodes.set(id, new Element());
@@ -73,12 +73,18 @@ function boot() {
   let app;
   for (const script of scripts) {
     if (script === "local-demo-private.js") continue;
+    if (fixture && (script.includes("/modules/portrait/") || script.includes("/vendor/"))) continue;
+    if (fixture && script === "photo-distortion-editor.js") {
+      vm.runInContext(fixture, context);
+      app = window.ImageEditor.start({ module: "test-tools" });
+      continue;
+    }
     const filename = path.join(root, script);
     assert.ok(fs.existsSync(filename), `Missing script: ${script}`);
     vm.runInContext(fs.readFileSync(filename, "utf8"), context, { filename });
     if (script === "js/core.js") {
       const api = window.PortraitEditor;
-      window.PortraitEditor = { ...api, start(order) { app = api.start(order); return app; } };
+      window.ImageEditor = window.PortraitEditor = { ...api, start(order) { app = api.start(order); return app; } };
     }
   }
   app.services["image-input"].setOriginal({ width: 16, height: 16 });
@@ -308,4 +314,82 @@ test("clone sampling cursor follows Option press, pointer modifiers, release and
   state.tool = "distort";
   await window.emit("keydown", key);
   assert.equal($("overlay").style.cursor, "");
+});
+
+test("clone blend modes combine sampled and destination colors with opacity", () => {
+  for (const mode of ["normal", "multiply", "screen", "darken", "lighten"]) {
+    const { state, services, $ } = boot();
+    state.radius = 1;
+    $("cloneBlend").value = mode;
+    $("cloneOpacity").value = "50";
+    $("cloneHardness").value = "100";
+    const source = Array.from(state.outData.data.slice((2*16+2)*4, (2*16+2)*4+3));
+    const target = Array.from(state.outData.data.slice((8*16+8)*4, (8*16+8)*4+3));
+    services.brushes.startClone({x:2,y:2}, true);
+    services.brushes.startClone({x:8,y:8}, false);
+    for (let ch=0;ch<3;ch++) {
+      const s=source[ch], d=target[ch];
+      const blended = {normal:s, multiply:s*d/255, screen:255-(255-s)*(255-d)/255, darken:Math.min(s,d), lighten:Math.max(s,d)}[mode];
+      assert.ok(Math.abs(state.outData.data[(8*16+8)*4+ch] - (d+blended)/2) <= 1, mode);
+    }
+    services.history.undo();
+    assert.deepEqual(Array.from(state.outData.data.slice((8*16+8)*4, (8*16+8)*4+3)), target);
+  }
+});
+
+// An independent module deliberately has no face, mask, brush, or displacement state.
+const genericModule = `
+window.ImageEditor.registerModule({
+  id: "test-tools", projectExtension: "test-image", accept: "image/*",
+  components: ["ui", "workspace", "overlay", "viewport", "history", "image-input", "controls", "interaction", "export", "project"],
+  createState: () => ({ amount: 0 }),
+  resetImage: ({ state }) => { state.amount = 0; }
+});
+window.ImageEditor.registerModuleComponent("test-tools", "workspace", ({state, dom, services}) => ({
+  natSize: () => ({w: state.orig?.width || 0, h: state.orig?.height || 0}),
+  fitWorkspace() {
+    state.workW = dom.view.width = dom.overlay.width = state.orig.width;
+    state.workH = dom.view.height = dom.overlay.height = state.orig.height;
+    state.srcData = new ImageData(state.workW, state.workH);
+    services.viewport.applyZoom();
+  },
+  requestFullRender() {}
+}));
+window.ImageEditor.registerModuleComponent("test-tools", "overlay", () => ({drawBrush() {}}));
+window.ImageEditor.registerModuleComponent("test-tools", "history", ({state}) => ({
+  capture: () => state.amount, bytes: () => 8,
+  restore: value => { state.amount = value; }, reset: () => { state.amount = 0; }
+}));
+window.ImageEditor.registerModuleComponent("test-tools", "project", ({state}) => ({
+  snapshot: () => ({format: "test-image", amount: state.amount}),
+  load: value => { state.amount = value.amount; }
+}));
+window.ImageEditor.registerModuleComponent("test-tools", "renderer", ({state}) => ({
+  renderCanvas: async () => {const c = document.createElement("canvas"); c.width=state.workW; c.height=state.workH; return c;}
+}));
+`;
+
+test("generic shell supports a different module without loading portrait tooling", async () => {
+  const { state, services, module, $, window } = boot(genericModule);
+  assert.equal(module.id, "test-tools");
+  assert.equal(state.features, undefined);
+  assert.equal(state.dispX, undefined);
+  assert.equal(services.masks, undefined);
+  assert.equal($("btnDemo").hidden, true);
+  services.history.pushHistory(); state.amount = 10;
+  services.history.undo(); assert.equal(state.amount, 0);
+  services.history.redo(); assert.equal(state.amount, 10);
+  services.history.reset(); assert.equal(state.amount, 0);
+  services.history.undo(); assert.equal(state.amount, 10);
+  const saved = services.project.snapshot();
+  state.amount = 20; services.project.load(saved); assert.equal(state.amount, 10);
+  services.controls.updateImageInfo();
+  const key = {target: {closest: () => null}, preventDefault() {}};
+  await window.emit("keydown", {...key, key: "ArrowUp", code: "ArrowUp"});
+  assert.equal(state.zoom, 1.25);
+  await $("btnDownload").click();
+  assert.equal($("btnDownload").disabled, false);
+  services["image-input"].setOriginal({width:8,height:8}, {name:"another.png"});
+  assert.equal(state.amount, 0); assert.equal(state.history.length, 0);
+  assert.equal($("imageFilename").textContent, "another.png");
 });

@@ -18,6 +18,25 @@ window.editorMessages.fr = {
   " zoom · ": " zoom · ", "+drag / arrows pan · ": "+glisser / flèches pour déplacer · ", " reset zoom · ": " réinitialiser le zoom · "
 };
 Object.assign(window.editorMessages.fr, {
+  "Settings": "Paramètres", "Done": "Terminé", "Image zoom": "Zoom de l’image",
+  "Image information": "Informations sur l’image", "No image loaded": "Aucune image chargée",
+  "D: Distort · S: Clone stamp · Shift-click: select features · Space-drag: pan · P: original · Cmd/Ctrl-Z: undo": "D : Déformer · S : Tampon · Maj-clic : sélectionner · Espace-glisser : déplacer · P : original · Cmd/Ctrl-Z : annuler",
+  "Image Editor": "Éditeur d’images", "Image loaded.": "Image chargée.",
+  "Project saved.": "Projet enregistré.", "Open an image first.": "Ouvrez d’abord une image.",
+  "Quality changed — edits preserved.": "Qualité modifiée — retouches conservées.",
+  "Open an image to start editing.": "Ouvrez une image pour commencer les retouches.",
+  "Untitled image": "Image sans titre",
+  "Blend mode": "Mode de fusion", "Normal": "Normal", "Multiply": "Produit", "Screen": "Superposition",
+  "Open": "Ouvrir", "Export": "Exporter", "Save and export": "Enregistrer et exporter",
+  ", click “Open”, or paste one (⌘V)": ", cliquez sur « Ouvrir » ou collez-en une (⌘V)",
+  "History": "Historique", "Export & projects": "Export et projets", "Face detection": "Détection du visage",
+  "File name": "Nom du fichier", "Format": "Format", "File size": "Taille du fichier",
+  "Original dimensions": "Dimensions d’origine", "Megapixels": "Mégapixels", "Aspect ratio": "Rapport d’aspect",
+  "Orientation": "Orientation", "Square": "Carré", "Landscape": "Paysage", "Portrait": "Portrait",
+  "Editing resolution": "Résolution de travail", "Export dimensions": "Dimensions à l’export",
+  "Unavailable": "Indisponible", "Demo": "Démo", "Canvas": "Canevas", "Portrait project": "Projet Portrait",
+  "Quality controls the editing resolution. Export is limited to 4096 pixels on the longest edge.": "La qualité règle la résolution de travail. L’export est limité à 4096 pixels sur le côté le plus long.",
+  "Zoom out": "Zoom arrière", "Zoom in": "Zoom avant", "Reset zoom (⌘0)": "Réinitialiser le zoom (⌘0)",
   "Edit mask":"Modifier le masque", "Draw closed shape":"Dessiner une forme fermée",
   "Shape":"Forme", "Add / Union":"Ajouter / Union", "Subtract":"Soustraire",
   "Intersect":"Intersection", "Exclude":"Exclure", "Delete shape":"Supprimer la forme",
@@ -52,3 +71,8 @@ Object.assign(window.editorMessages.fr, {
 });
 
 Object.assign(window.editorMessages.fr, { "Open an image, PSD, or .portrait project": "Ouvrir une image, un PSD ou un projet .portrait" });
+Object.assign(window.editorMessages.fr, {
+  "Tool": "Outil", "Tool settings": "Réglages de l’outil",
+  "Distort": "Déformer", "Clone stamp": "Tampon de duplication",
+  "Distort (D)": "Déformer (D)", "Clone stamp (S)": "Tampon de duplication (S)"
+});

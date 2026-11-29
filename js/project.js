@@ -1,147 +1,15 @@
-/* Portable, versioned projects retain the source image, vector sources and edits.
-   Displacement fields are encoded as little-endian float32 to avoid huge JSON arrays. */
 "use strict";
-window.PortraitEditor.register("project", ({ state, dom, services }) => {
-  const { $ } = dom;
-  const FORMAT = "portrait-distortion-project";
-  function encode(field) {
-    const bytes = new Uint8Array(field.length * 4), data = new DataView(bytes.buffer);
-    field.forEach((value, i) => data.setFloat32(i * 4, value, true));
-    let binary = "";
-    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    return btoa(binary);
-  }
-  function decode(value, length) {
-    if (typeof value !== "string" || value.length !== Math.ceil(length * 4 / 3) * 4) throw Error("Invalid field size");
-    const binary = atob(value);
-    if (binary.length !== length * 4) throw Error("Invalid field size");
-    const bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0)), data = new DataView(bytes.buffer);
-    const result = new Float32Array(length);
-    for (let i = 0; i < length; i++) {
-      const value = data.getFloat32(i * 4, true);
-      if (!Number.isFinite(value)) throw Error("Invalid field value");
-      result[i] = value;
-    }
-    return result;
-  }
-  function snapshot() {
-    if (!state.orig) throw Error("No image");
-    const { w, h } = services.workspace.natSize();
-    const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
-    canvas.getContext("2d").drawImage(state.orig, 0, 0);
-    const session = state.maskSession;
-    const bounds = dom.overlay.getBoundingClientRect(), stageBounds = dom.stage.getBoundingClientRect();
-    const center = { x: (stageBounds.left + (dom.stage.clientLeft || 0) + dom.stage.clientWidth / 2 - bounds.left) / bounds.width,
-      y: (stageBounds.top + (dom.stage.clientTop || 0) + dom.stage.clientHeight / 2 - bounds.top) / bounds.height };
-    return {
-      format: FORMAT, version: 1,
-      image: { width: w, height: h, png: canvas.toDataURL("image/png") },
-      workspace: { width: state.workW, height: state.workH, quality: state.maxWorkDim,
-        clone: state.clone?.map(encode) || null,
-        x: encode(state.dispX), y: encode(state.dispY), tone: encode(state.tone) },
-      features: structuredClone(state.features), faceMode: state.faceMode !== false,
-      selected: [...state.selectedFeatures], active: state.activeFeature,
-      faceSelection: state.faceSelection || [], faceActive: state.faceActive ?? -1,
-      brush: { mode: state.mode, radius: state.radius, strength: state.strength },
-      view: { zoom: state.zoom, left: dom.stage.scrollLeft, top: dom.stage.scrollTop, center },
-      session: session ? structuredClone({ index: session.index, model: session.model,
-        shape: session.shape, point: session.point, draft: session.draft }) : null
-    };
-  }
-  const point = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
-  function validMask(mask) {
-    return mask && Number.isFinite(mask.feather) && mask.feather >= 0 && mask.feather <= 50 &&
-      Array.isArray(mask.shapes) && mask.shapes.length > 0 && mask.shapes.length <= 1000 &&
-      mask.shapes.every(s => ["union", "subtract", "intersect", "exclude"].includes(s.op) &&
-        Array.isArray(s.nodes) && s.nodes.length >= 3 && s.nodes.length <= 10000 &&
-        s.nodes.every(n => point(n) && point(n.in) && point(n.out)));
-  }
-  function validate(project) {
-    const p = project, w = p?.workspace;
-    if (p?.format !== FORMAT || p.version !== 1 || !w ||
-        !Number.isInteger(w.width) || !Number.isInteger(w.height) || w.width < 1 || w.height < 1 ||
-        w.width > 4096 || w.height > 4096 || !Number.isFinite(w.quality) || w.quality < 1 || w.quality > 4096 ||
-        !p.image || !Number.isInteger(p.image.width) || !Number.isInteger(p.image.height) ||
-        p.image.width < 1 || p.image.height < 1 || p.image.width * p.image.height > 100000000 ||
-        typeof p.image.png !== "string" || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(p.image.png) ||
-        !Array.isArray(p.features) || p.features.length > 100 ||
-        !p.features.every(f => typeof f.name === "string" && Array.isArray(f.pts) && f.pts.length >= 3 && f.pts.every(point) &&
-          (f.eyeCornerIndex === undefined || (Number.isInteger(f.eyeCornerIndex) && f.eyeCornerIndex > 1 && f.eyeCornerIndex < f.pts.length - 1)) &&
-          (!f.originalMask || validMask(f.originalMask)) && (!f.mask || validMask(f.mask)))) throw Error("Invalid project");
-    const index = i => Number.isInteger(i) && i >= 0 && i < p.features.length;
-    if (!Array.isArray(p.selected) || !p.selected.every(index) ||
-        !Array.isArray(p.faceSelection) || !p.faceSelection.every(index) ||
-        !(p.active === -1 || index(p.active)) || !(p.faceActive === -1 || index(p.faceActive)) ||
-        !p.brush || !["pull", "push", "swirl", "density"].includes(p.brush.mode) ||
-        !Number.isFinite(p.brush.radius) || p.brush.radius < 1 || p.brush.radius > 300 ||
-        !Number.isFinite(p.brush.strength) || p.brush.strength < .1 || p.brush.strength > 3 ||
-        !p.view || ![p.view.zoom, p.view.left, p.view.top].every(Number.isFinite) ||
-        (p.view.center && ![p.view.center.x, p.view.center.y].every(Number.isFinite))) throw Error("Invalid project settings");
-    if (p.session && (!index(p.session.index) || !validMask(p.session.model) ||
-        !Number.isInteger(p.session.shape) || p.session.shape < 0 || p.session.shape >= p.session.model.shapes.length ||
-        !Number.isInteger(p.session.point) || p.session.point < 0 || p.session.point >= p.session.model.shapes[p.session.shape].nodes.length ||
-        (p.session.draft !== null && (!Array.isArray(p.session.draft) || !p.session.draft.every(point))))) throw Error("Invalid editing session");
-    const size = w.width * w.height;
-    if (w.clone && (!Array.isArray(w.clone) || w.clone.length !== 4)) throw Error("Invalid clone layer");
-    return { clone: w.clone ? w.clone.map(f => decode(f, size)) : null, x: decode(w.x, size), y: decode(w.y, size), tone: decode(w.tone, size) };
-  }
-  async function load(project) {
-    // Parse and decode everything before replacing the current document.
-    const p = typeof project === "string" ? JSON.parse(project) : structuredClone(project);
-    const fields = validate(p);
-    const image = await new Promise((resolve, reject) => {
-      const image = new Image(); image.onload = () => resolve(image); image.onerror = () => reject(Error("Invalid image")); image.src = p.image.png;
-    });
-    if (image.naturalWidth !== p.image.width || image.naturalHeight !== p.image.height) throw Error("Image dimensions mismatch");
-    state.maxWorkDim = p.workspace.quality;
-    services["image-input"].setOriginal(image);
-    if (state.workW === p.workspace.width && state.workH === p.workspace.height) {
-      state.dispX.set(fields.x); state.dispY.set(fields.y); state.tone.set(fields.tone);
-    } else {
-      services.workspace.resampleDisp(p.workspace.width, p.workspace.height, fields.x, fields.y, state.workW, state.workH, state.dispX, state.dispY);
-      services.workspace.resampleTone(fields.tone, p.workspace.width, p.workspace.height, state.tone, state.workW, state.workH);
-    }
-    state.clone = fields.clone ? fields.clone.map(f => { const target = new Float32Array(state.workW * state.workH); services.workspace.resampleTone(f, p.workspace.width, p.workspace.height, target, state.workW, state.workH); return target; }) : null;
-    state.features = p.features; state.faceMode = p.faceMode;
-    state.selectedFeatures = new Set(p.selected); state.activeFeature = p.active;
-    state.faceSelection = p.faceSelection; state.faceActive = p.faceActive;
-    state.mode = p.brush.mode; state.radius = p.brush.radius; state.strength = p.brush.strength;
-    $("quality").value = state.maxWorkDim; $("radius").value = state.radius; $("radiusVal").textContent = state.radius;
-    $("strength").value = state.strength; $("strengthVal").textContent = state.strength;
-    for (const button of $("modeSeg").querySelectorAll("button")) button.classList.toggle("on", button.dataset.mode === state.mode);
-    if (p.session) {
-      state.faceMode = true; services.masks.begin(p.session.index);
-      Object.assign(state.maskSession, p.session, { drag: null });
-    }
-    services.ui.updateSelectionStatus(); services.workspace.requestFullRender(); services.viewport.applyZoom(p.view.zoom);
-    const bounds = dom.overlay.getBoundingClientRect(), stageBounds = dom.stage.getBoundingClientRect();
-    // Older files stored scroll offsets for the centered, padded canvas layout.
-    const center = p.view.center || {
-      x: (dom.stage.clientWidth / 2 - 22 - Math.max(0, (dom.stage.clientWidth - 44 - bounds.width) / 2) + p.view.left) / bounds.width,
-      y: (dom.stage.clientHeight / 2 - 22 - Math.max(0, (dom.stage.clientHeight - 44 - bounds.height) / 2) + p.view.top) / bounds.height
-    };
-    dom.stage.scrollLeft += bounds.left + center.x * bounds.width - stageBounds.left - (dom.stage.clientLeft || 0) - dom.stage.clientWidth / 2;
-    dom.stage.scrollTop += bounds.top + center.y * bounds.height - stageBounds.top - (dom.stage.clientTop || 0) - dom.stage.clientHeight / 2;
-    services.ui.setStatus("Project opened — image, masks and distortion restored.");
-  }
-  async function openFile(file) {
-    if (/\.psd$/i.test(file?.name || "") || file?.type === "image/vnd.adobe.photoshop") return services["psd-import"].openFile(file);
-    try { await load(await file.text()); }
-    catch (error) { console.error(error); services.ui.setStatus("Could not open project. Choose a valid .portrait project file."); }
-  }
-  $("btnSaveProject").addEventListener("click", () => {
-    if (!state.orig) { services.ui.setStatus("Upload or load an image first."); return; }
+window.ImageEditor.register("project", ({ state, dom, services, module }) => {
+  const adapter = module.create("project");
+  dom.$("btnSaveProject").addEventListener("click", () => {
+    if (!state.orig) { services.ui.setStatus("Open an image first."); return; }
     try {
-      const blob = new Blob([JSON.stringify(snapshot())], { type: "application/json" });
+      const blob = new Blob([JSON.stringify(adapter.snapshot())], { type: "application/json" });
       const url = URL.createObjectURL(blob), link = document.createElement("a");
-      link.href = url; link.download = "portrait-project.portrait"; link.click();
+      link.href = url; link.download = module.id + "-project." + module.definition.projectExtension; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      services.ui.setStatus("Project saved — image, editable masks and distortion included.");
+      services.ui.setStatus("Project saved.");
     } catch (error) { console.error(error); services.ui.setStatus("Could not save project."); }
   });
-  $("btnOpenProject").addEventListener("click", () => $("projectInput").click());
-  $("projectInput").addEventListener("change", e => {
-    if (e.target.files[0]) openFile(e.target.files[0]); e.target.value = "";
-  });
-  return { snapshot, load, validate, encode, decode, openFile };
+  return adapter;
 });
