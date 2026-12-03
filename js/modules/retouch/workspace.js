@@ -1,6 +1,6 @@
 "use strict";
 /* workspace: editor component. Shared data lives in state; cross-component calls use services. */
-window.ImageEditor.registerModuleComponent("retouch", "workspace", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("retouch", "workspace", ({ state, dom, services, module }) => {
   const { view, overlay, octx, dropzone, frame } = dom;
 
   function fitWorkspace() {
@@ -98,6 +98,14 @@ window.ImageEditor.registerModuleComponent("retouch", "workspace", ({ state, dom
           for (let ch = 0; ch < 4; ch++) o[i+ch] = o[i+ch] * (1-alpha) + state.clone[ch][pixel] * (ch === 3 ? 255 : 1);
         }
       }
+    }
+    if((state.beautyStrokes?.length || state.beautyAuto?.landmarks || window.ImageEditor.hasModuleEffects({state,dom,services,module})) && !state.peekDown) {
+      const result=new ImageData(W,H);result.data.set(state.outData.data);
+      module.create("beauty-effects").automatic.invalidate(state.outData);
+      module.create("beauty-effects").automatic.apply(result,state.beautyAuto,state.outData);
+      module.create("beauty-effects").replay(result,state.beautyStrokes || []);
+      window.ImageEditor.applyModuleEffects(result,{state,dom,services,module});
+      octx.putImageData(result,0,0);return;
     }
     octx.putImageData(state.peekDown ? state.srcData : state.outData, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
   }

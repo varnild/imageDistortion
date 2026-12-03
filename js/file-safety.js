@@ -59,5 +59,13 @@ window.ImageEditor.register("file-safety", () => {
     if (data.byteLength < 26 || data.getUint32(0) !== 0x38425053 || data.getUint16(4) !== 1) throw Error("Invalid or unsupported PSD header.");
     dimensions(data.getUint32(18), data.getUint32(14));
   }
-  return { FILE_BYTES_MAX, dimensions, fileSize, rasterHeader, inspectRaster, psdHeader };
+  function imageRecord(image) {
+    if(!image||typeof image.png!=="string"||image.png.length>FILE_BYTES_MAX||!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(image.png)) throw Error("Invalid embedded image");
+    dimensions(image.width,image.height);
+    const bytes=Uint8Array.from(atob(image.png.slice(22,66)),c=>c.charCodeAt(0));
+    const header=rasterHeader(bytes.buffer);
+    if(header.format!=="PNG"||header.width!==image.width||header.height!==image.height) throw Error("Embedded image dimensions mismatch");
+    return image;
+  }
+  return { imageRecord, FILE_BYTES_MAX, dimensions, fileSize, rasterHeader, inspectRaster, psdHeader };
 });

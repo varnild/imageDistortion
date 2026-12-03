@@ -1,6 +1,6 @@
 /* Photoshop export uses native vector masks, not flattened outline drawings. */
 "use strict";
-window.ImageEditor.registerModuleComponent("retouch", "psd-export", ({ state, dom, services }) => {
+const createEditorPsdExport = ({ state, dom, services, module }) => {
   const { $ } = dom;
   function vectorMask(model, sx, sy) {
     return {
@@ -19,14 +19,19 @@ window.ImageEditor.registerModuleComponent("retouch", "psd-export", ({ state, do
   }
   async function documentData() {
     if (!state.orig) return null;
+    const project=services.project.snapshot();
+    project.moduleData=structuredClone(state.documentModules||project.moduleData||{});
+    if(module.definition.captureDocumentState) project.moduleData[module.id]=structuredClone(module.definition.captureDocumentState({state,services,dom,module}));
     const rendered = await services.export.renderCanvas();
     const width = rendered.width, height = rendered.height;
-    const natural = services.workspace.natSize(), sx = width / natural.w, sy = height / natural.h;
+    const natural = {w:project.image.width,h:project.image.height}, sx = width / natural.w, sy = height / natural.h;
     const original = document.createElement("canvas"); original.width = width; original.height = height;
-    original.getContext("2d").drawImage(state.orig, 0, 0, width, height);
+    let source=services.project.sourceImage?.()||state.orig;
+    if(project.originalImage||!services.project.sourceImage) source=await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(Error("Could not read the original image."));image.src=(project.originalImage||project.image).png;});
+    original.getContext("2d").drawImage(source, 0, 0, width, height);
     const tr = services.ui.tr;
-    const layers = state.features.map((feature, index) => {
-      const model = state.maskSession?.index === index ? state.maskSession.model : (feature.mask || services.masks.original(index));
+    const layers = project.features.map((feature, index) => {
+      const model = project.session?.index === index ? project.session.model : (feature.mask || services["mask-model"].original(feature));
       return {
         id: 1000 + index, name: tr(feature.name), canvas: rendered, left: 0, top: 0,
         vectorMask: vectorMask(model, sx, sy),
@@ -38,11 +43,11 @@ window.ImageEditor.registerModuleComponent("retouch", "psd-export", ({ state, do
       width, height, canvas: rendered,
       children: [
         ...(layers.length ? [{ name: tr("Editable feature masks"), hidden: true, opened: true, children: layers }] : []),
-        { name: tr("Distorted image"), canvas: rendered, left: 0, top: 0 },
+        { name: tr("Edited image"), canvas: rendered, left: 0, top: 0 },
         { name: tr("Original image"), canvas: original, left: 0, top: 0, hidden: true }
       ]
     };
-    doc.imageResources = { xmpMetadata: await services["psd-import"].metadata(doc) };
+    doc.imageResources = { xmpMetadata: await services["psd-import"].metadata(doc,project) };
     return doc;
   }
   async function create() {
@@ -50,19 +55,6 @@ window.ImageEditor.registerModuleComponent("retouch", "psd-export", ({ state, do
     if (!doc) return null;
     return window.agPsd.writePsdUint8Array(doc, { noBackground: true });
   }
-  $("btnPSD").addEventListener("click", async () => {
-    if (!state.orig) { services.ui.setStatus("Upload or load an image first."); return; }
-    const button = $("btnPSD"); button.disabled = true;
-    try {
-      services.ui.setStatus("Preparing Photoshop document…");
-      const bytes = await create();
-      const url = URL.createObjectURL(new Blob([bytes], { type: "image/vnd.adobe.photoshop" }));
-      const link = document.createElement("a"); link.href = url; link.download = "portrait-editable-masks.psd"; link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      services.ui.setStatus("PSD saved — expand Editable feature masks in Photoshop to edit the vector masks.");
-    } catch (error) {
-      console.error(error); services.ui.setStatus("Could not export PSD. Try a smaller image.");
-    } finally { button.disabled = false; }
-  });
   return { vectorMask, documentData, create };
-});
+};
+window.ImageEditor.register("psd-export", createEditorPsdExport);

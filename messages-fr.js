@@ -54,7 +54,6 @@ Object.assign(window.editorMessages.fr, {
   "Face mode restored — masks preserved.": "Mode visage réactivé — masques conservés.",
   "Project saved — image, editable masks and distortion included.": "Projet enregistré — image, masques modifiables et déformations inclus.",
   "Project opened — image, masks and distortion restored.": "Projet ouvert — image, masques et déformations restaurés.",
-  "Could not open project. Choose a valid .portrait project file.": "Impossible d’ouvrir le projet. Choisissez un fichier .portrait valide.",
   "Could not save project.": "Impossible d’enregistrer le projet."
 });
 Object.assign(window.editorMessages.fr, {
@@ -71,9 +70,55 @@ Object.assign(window.editorMessages.fr, {
   "Could not open PSD. Choose a valid PSD with a merged image.": "Impossible d’ouvrir le PSD. Choisissez un PSD valide contenant une image fusionnée."
 });
 
-Object.assign(window.editorMessages.fr, { "Open an image, PSD, or .portrait project": "Ouvrir une image, un PSD ou un projet .portrait" });
 Object.assign(window.editorMessages.fr, {
   "Tool": "Outil", "Tool settings": "Réglages de l’outil",
   "Distort": "Déformer", "Clone stamp": "Tampon de duplication",
   "Distort (D)": "Déformer (D)", "Clone stamp (S)": "Tampon de duplication (S)"
+});
+
+Object.assign(window.editorMessages.fr, {
+  "Editor modules": "Modules de l’éditeur", "Retouch": "Retouche", "Beauty": "Beauté",
+  "Treatment": "Traitement", "Skin smoothing": "Lissage de la peau", "Spot healing": "Correction des imperfections",
+  "Teeth whitening": "Blanchiment des dents", "Eye whites": "Blanc des yeux", "Skin tone": "Teint de peau", "Eye color": "Couleur des yeux",
+  "Brush radius": "Rayon du pinceau", "Target color": "Couleur cible", "Skin brightness": "Luminosité de la peau",
+  "Paint over the area to adjust. Use a small brush for spots, teeth, and eyes. Avoid pupils and reflections.": "Peignez la zone à modifier. Utilisez un petit pinceau pour les imperfections, les dents et les yeux. Évitez les pupilles et les reflets.",
+  "Settings affect new strokes. Undo removes the last stroke; Reset removes all treatments.": "Les réglages concernent les nouveaux traits. Annuler retire le dernier trait ; Réinitialiser efface tous les traitements.",
+  "Paint only the area to adjust · Space-drag: pan · P: original · Cmd/Ctrl-Z: undo": "Peignez seulement la zone à modifier · Espace-glisser : déplacer · P : original · Cmd/Ctrl-Z : annuler",
+  "Open an image or .beauty project": "Ouvrir une image ou un projet .beauty", "Beauty project opened.": "Projet Beauté ouvert."
+});
+
+Object.assign(window.editorMessages.fr, {
+  "Project opened — all module edits preserved.": "Projet ouvert — modifications de tous les modules conservées.",
+  "PSD opened — merged image imported.": "PSD ouvert — image fusionnée importée."
+});
+
+Object.assign(window.editorMessages.fr, {
+  "Beauty filter": "Filtre beauté", "Apply natural beauty": "Appliquer une beauté naturelle", "Analyze face": "Analyser le visage",
+  "Detects skin, teeth, eye whites, and irises. First analysis needs an internet connection.": "Détecte la peau, les dents, le blanc des yeux et les iris. La première analyse nécessite une connexion Internet.",
+  "Show regions": "Afficher les zones", "Skin": "Peau", "Blemish reduction": "Réduction des imperfections", "Skin warmth": "Chaleur du teint",
+  "Eyes and smile": "Yeux et sourire", "Eye color strength": "Intensité de la couleur des yeux", "Refine individual spots": "Corriger des imperfections isolées",
+  "Click a remaining spot to heal it using nearby skin.": "Cliquez sur une imperfection restante pour la corriger avec la peau voisine.",
+  "Analyze a face, then adjust the sliders · Space-drag: pan · P: original · Cmd/Ctrl-Z: undo": "Analysez un visage, puis ajustez les curseurs · Espace-glisser : déplacer · P : original · Cmd/Ctrl-Z : annuler",
+  "Analyzing face… First use downloads the face model.": "Analyse du visage… Le modèle est téléchargé à la première utilisation.",
+  "Face analyzed — adjust the Beauty sliders. Show regions to check the selection.": "Visage analysé — ajustez les curseurs Beauté. Affichez les zones pour vérifier la sélection."
+});
+
+Object.assign(window.editorMessages.fr, {
+  "Forehead coverage": "Couverture du front",
+  "Increase forehead coverage until the skin region reaches your hairline. Check it with Show regions.": "Augmentez la couverture du front jusqu’à la naissance des cheveux. Vérifiez avec Afficher les zones."
+});
+
+Object.assign(window.editorMessages.fr, {
+  "Open an image or PSD": "Ouvrir une image ou un PSD", "Save PSD": "Enregistrer le PSD", "Edited image": "Image modifiée",
+  "PSD saved — image, masks and module settings included.": "PSD enregistré — image, masques et réglages des modules inclus.",
+  "Restoring current image…": "Restauration de l’image en cours…",
+  "Module switched — current image and edits restored.": "Module changé — image et modifications restaurées.",
+  "Saving current image before switching…": "Enregistrement de l’image avant le changement de module…",
+  "Wait for the current operation to finish before switching modules.": "Attendez la fin de l’opération en cours avant de changer de module.",
+  "Wait for the module switch to finish.": "Attendez la fin du changement de module."
+});
+
+Object.assign(window.editorMessages.fr, {
+  "Module switched — flattened image ready for editing.": "Module changé — image aplatie prête à être retouchée.",
+  "Switch modules and bake current edits into the image": "Changer de module et intégrer les modifications dans les pixels de l’image"
 });

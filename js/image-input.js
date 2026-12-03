@@ -6,6 +6,7 @@ window.ImageEditor.register("image-input", ({ state, dom, services, module }) =>
   function setOriginal(source, info = null) {
     services["file-safety"].dimensions(source.naturalWidth || source.width, source.naturalHeight || source.height);
     module.definition.resetImage?.({ state, dom, services, module });
+    state.documentModules={};state.documentOriginal=null;
     state.orig = source;
     state.imageInfo = info;
     services.ui.updateFilename();
@@ -23,6 +24,7 @@ window.ImageEditor.register("image-input", ({ state, dom, services, module }) =>
 
   let opening = false;
   async function loadFile(file) {
+    if(services["module-session"]?.isBusy()) {services.ui.setStatus("Wait for the module switch to finish.");return;}
     if (opening) { services.ui.setStatus("A file is already opening. Please wait."); return; }
     opening = true;
     let url;
@@ -82,5 +84,5 @@ window.ImageEditor.register("image-input", ({ state, dom, services, module }) =>
 
   $("btnDemo").hidden = !module.has("demo");
   $("fileInput").accept = module.definition.accept || "image/*";
-  return { setOriginal, loadFile, loadGeneratedDemo: () => module.create("demo").loadGeneratedDemo() };
+  return { isOpening:()=>opening, setOriginal, loadFile, loadGeneratedDemo: () => module.create("demo").loadGeneratedDemo() };
 });

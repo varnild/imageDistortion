@@ -12,7 +12,7 @@
   <aside class="sidebar" aria-label="Editor controls">
     <div class="sidebar-title">Image Editor</div>
     <div class="sidebar-actions">
-      <button id="btnUpload" title="Open an image, PSD, or .portrait project">Open</button>
+      <button id="btnUpload" title="Open an image or PSD">Open</button>
       <button id="btnDemo">Try demo</button>
       <button id="btnSettings" type="button" aria-haspopup="dialog">Settings</button>
     </div>
@@ -23,10 +23,10 @@
     </section>
 
     <div id="moduleTools"></div>
-    <input type="file" id="fileInput" accept="image/*,.psd,.portrait" hidden />
+    <input type="file" id="fileInput" accept="image/*,.psd" hidden />
 
     <section class="control-section save-export" aria-label="Save and export">
-      <button id="btnSaveProject">Save project</button>
+      <button id="btnSaveProject">Save PSD</button>
       <details open>
         <summary>Export</summary>
         <div class="action-grid"><button id="btnDownload" class="primary">⬇ Download PNG</button><span id="moduleExports"></span></div>
@@ -73,6 +73,11 @@
 <script src="../js/vendor/ag-psd-34.2.3.js"></script>
 <script src="../js/core.js"></script>
 <script src="../js/file-safety.js"></script>
+<script src="../js/mask-model.js"></script>
+<script src="../js/module-session.js"></script>
+<script src="../js/psd-reader.js"></script>
+<script src="../js/modules/beauty/automatic.js"></script>
+<script src="../js/modules/beauty/effects.js"></script>
 <script>const api=window.ImageEditor;window.ImageEditor=window.PortraitEditor={...api,start(options){window.app=api.start(options);return app;}};</script>
 <script src="../js/modules/retouch/demo.js"></script>
 <script src="../js/modules/retouch/module.js"></script>
@@ -97,8 +102,8 @@
 <script src="../js/export.js"></script>
 <script src="../js/modules/retouch/project.js"></script>
 <script src="../js/project.js"></script>
-<script src="../js/modules/retouch/psd-export.js"></script>
-<script src="../js/modules/retouch/psd-import.js"></script>
+<script src="../js/psd-export.js"></script>
+<script src="../js/psd-import.js"></script>
 <script src="../photo-distortion-editor.js"></script>
 <script src="browser-masks.js"></script>
 </body>

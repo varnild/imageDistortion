@@ -1,7 +1,7 @@
 /* Portable, versioned projects retain the source image, vector sources and edits.
    Displacement fields are encoded as little-endian float32 to avoid huge JSON arrays. */
 "use strict";
-window.ImageEditor.registerModuleComponent("retouch", "project", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("retouch", "project", ({ state, dom, services, module }) => {
   const { $ } = dom;
   const safety = services["file-safety"];
   const FORMAT = "portrait-distortion-project";
@@ -36,6 +36,9 @@ window.ImageEditor.registerModuleComponent("retouch", "project", ({ state, dom, 
       y: (stageBounds.top + (dom.stage.clientTop || 0) + dom.stage.clientHeight / 2 - bounds.top) / bounds.height };
     return {
       format: FORMAT, version: 1,
+      moduleData: structuredClone(state.documentModules||{}),
+      originalImage: state.documentOriginal||null,
+      beauty: {version:2,strokes:structuredClone(state.beautyStrokes || []),automatic:structuredClone(state.beautyAuto || null)},
       image: { width: w, height: h, png: canvas.toDataURL("image/png") },
       workspace: { width: state.workW, height: state.workH, quality: state.maxWorkDim,
         clone: state.clone?.map(encode) || null,
@@ -59,6 +62,13 @@ window.ImageEditor.registerModuleComponent("retouch", "project", ({ state, dom, 
   }
   function validate(project) {
     const p = project, w = p?.workspace;
+    if(p?.originalImage) safety.imageRecord(p.originalImage);
+    if(p?.moduleData!==undefined&&(!p.moduleData||typeof p.moduleData!=="object"||Array.isArray(p.moduleData)||Object.keys(p.moduleData).length>100)) throw Error("Invalid module state");
+    if(p?.beauty) {
+      if(![1,2].includes(p.beauty.version)) throw Error("Unsupported Beauty data");
+      module.create("beauty-effects").validateStrokes(p.beauty.strokes);
+      module.create("beauty-effects").automatic.validate(p.beauty.automatic);
+    }
     if (p?.format !== FORMAT || p.version !== 1 || !w ||
         !Number.isInteger(w.width) || !Number.isInteger(w.height) || w.width < 1 || w.height < 1 ||
         w.width > 4096 || w.height > 4096 || !Number.isFinite(w.quality) || w.quality < 1 || w.quality > 4096 ||
@@ -110,6 +120,10 @@ window.ImageEditor.registerModuleComponent("retouch", "project", ({ state, dom, 
     if (image.naturalWidth !== p.image.width || image.naturalHeight !== p.image.height) throw Error("Image dimensions mismatch");
     state.maxWorkDim = p.workspace.quality;
     services["image-input"].setOriginal(image);
+    state.beautyStrokes=p.beauty?.strokes || [];
+    state.beautyAuto=p.beauty?.automatic || null;
+    state.documentModules=structuredClone(p.moduleData||{});
+    state.documentOriginal=p.originalImage||null;
     if (state.workW === p.workspace.width && state.workH === p.workspace.height) {
       state.dispX.set(fields.x); state.dispY.set(fields.y); state.tone.set(fields.tone);
     } else {
@@ -139,15 +153,6 @@ window.ImageEditor.registerModuleComponent("retouch", "project", ({ state, dom, 
     dom.stage.scrollTop += bounds.top + center.y * bounds.height - stageBounds.top - (dom.stage.clientTop || 0) - dom.stage.clientHeight / 2;
     services.ui.setStatus("Project opened — image, masks and distortion restored.");
   }
-  async function openFile(file) {
-    if (/\.psd$/i.test(file?.name || "") || file?.type === "image/vnd.adobe.photoshop") return services["psd-import"].openFile(file);
-    try {
-      safety.fileSize(file);
-      await load(await file.text());
-      state.imageInfo = { name: file.name, format: "Portrait project", bytes: file.size };
-      services.ui.updateFilename();
-    }
-    catch (error) { console.error(error); services.ui.setStatus("Could not open project. Choose a valid .portrait project file."); }
-  }
-  return { snapshot, load, validate, encode, decode, openFile };
+  const openFile=file=>services["psd-import"].openFile(file);
+  return { sourceImage:()=>state.orig, snapshot, load, validate, encode, decode, openFile };
 });

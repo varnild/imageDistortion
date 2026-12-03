@@ -55,6 +55,7 @@ window.ImageEditor.register("ui", ({ state, dom, services, module }) => {
     setStatus(state.lastStatus);
     updateFilename();
     moduleUI.refresh?.();
+    services["module-session"]?.refreshNav?.();
     services.controls?.updateImageInfo();
     services.overlay?.drawBrush();
   });

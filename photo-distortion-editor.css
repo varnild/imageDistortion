@@ -104,3 +104,5 @@ footer kbd {
 #stage.has-image { overflow: scroll; }
 #viewportContent { position: relative; flex: none; display: none; }
 #viewportContent #frame { position: absolute; margin: 0; }
+
+nav[aria-label="Editor modules"] a[aria-current="page"] { font-weight: 700; color: var(--text); text-decoration: none; }

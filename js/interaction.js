@@ -33,6 +33,7 @@ window.ImageEditor.register("interaction", ({ state, dom, services, module }) =>
   }, { passive: false });
 
   window.addEventListener("keydown", e => {
+    if(services["module-session"]?.isBusy()) {e.preventDefault();return;}
     const focusedControl = e.target.closest("button, select, input, textarea, [contenteditable]:not([contenteditable='false'])");
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
       e.preventDefault(); if (e.shiftKey) services.history.redo(); else services.history.undo(); return;

@@ -9,7 +9,8 @@ Portrait Distortion Editor [GPL-3.0-or-later]
 ├── Browser APIs [provided by the user's browser]
 │   ├── Canvas 2D / Path2D — rendering, Bézier paths and mask coverage
 │   ├── Pointer, keyboard and file APIs — interaction and local files
-│   └── CompressionStream / DecompressionStream — embedded PSD project data
+│   ├── CompressionStream / DecompressionStream — embedded PSD project data
+│   └── IndexedDB — local PSD storage during module switching
 ├── ag-psd 34.2.3 [MIT; bundled locally]
 │   ├── base64-js 1.5.1 [MIT]
 │   ├── buffer [MIT; embedded browser shim]
@@ -37,12 +38,12 @@ Google publishes Apache-2.0 model licensing in its upstream model cards. The mod
 
 | Dependency | Location | When needed |
 | --- | --- | --- |
-| PSD library and its embedded components | `js/vendor/ag-psd-34.2.3.js` | Loaded locally at startup for PSD export; the import worker loads its own copy on demand for isolated parsing (15-second timeout). |
+| PSD library and its embedded components | `js/vendor/ag-psd-34.2.3.js` | Loaded locally at startup for PSD export; HTTP import workers load their own copy on demand. For file-origin pages, `js/vendor/psd-worker-local.js` supplies an inert, self-contained parser/worker function on first PSD import, executed only inside a Blob worker (15-second parsing timeout). |
 | MediaPipe JavaScript API | `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs` | Face detection. |
 | MediaPipe WebAssembly assets | `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm/` | Face detection. |
 | Face Landmarker model | `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task` | Face detection. |
 
-Editing images or saved masks and exchanging projects/PSDs does not require the detector. There is no external Boolean-geometry library: the editor retains vector source paths and evaluates their operations using Canvas compositing.
+Beauty uses the same pinned MediaPipe assets for its automatic face, eye, iris, and inner-mouth regions. It downloads them on the first Analyze face / Apply natural beauty action and reuses the initialized model for that page. Saved Beauty landmarks and settings render without the detector. Editing images or saved masks and exchanging projects/PSDs does not require the detector. There is no external Boolean-geometry library: the editor retains vector source paths and evaluates their operations using Canvas compositing.
 
 **Vendored bundle SHA-256:**
 
@@ -69,3 +70,5 @@ When updating a dependency:
 3. Preserve the upstream notices and update the license files.
 4. Update this tree and the bundle hash.
 5. Run the component and browser checks, including PSD round trips for PSD-library changes.
+
+The local-file PSD worker bundle is generated from the unmodified vendored parser and `js/modules/retouch/psd-worker.js`. Regenerate it with `node scripts/build-psd-local-worker.cjs`; `--check` verifies it matches those sources. It introduces no additional dependencies.

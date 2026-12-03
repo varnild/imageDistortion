@@ -1,6 +1,6 @@
 # Image editor modules
 
-The shell always starts `file-safety` before the module manifest. File guards bound input size and inspect raster/PSD headers; module-specific parsers must apply their own structural limits as well.
+The shell starts `file-safety`, `mask-model`, and `psd-reader` before the module manifest, then adds the shared `psd-export`, `psd-import`, and `module-session` services after it. Modules do not need to list those services. File guards bound input size and inspect raster/PSD headers; module-specific parsers must apply their own structural limits as well.
 
 The page is an image-editor shell with one active tool module per boot. `photo-distortion-editor.html` remains the entry page for compatibility; its title is now **Image Editor**. There is no build step. Script tags select the implementation files to load, and `photo-distortion-editor.js` selects the module to start.
 
@@ -13,11 +13,11 @@ The page is an image-editor shell with one active tool module per boot. `photo-d
 | Settings, language, image information | Module-specific information rows |
 | Viewport, zoom, pan, original preview, global shortcuts | Brush/feature/mask pointer interactions and tool shortcuts |
 | Undo/redo stacks, history limits, Reset button | Snapshot capture/restore, memory estimate, edit reset and nested history |
-| Save button and download lifecycle | Project serialization, validation, import and extension |
+| PSD Save button, reader/writer, metadata and module handoff | Internal document snapshot, validation and restoration adapters |
 | PNG download and button busy state | Full-resolution rendering and workspace resampling |
-| Export disclosure and persistent Save button | Additional export actions such as PSD |
+| Export disclosure and persistent Save PSD button | Additional module tools |
 
-The Retouch module contains Distort, Clone stamp (including blend modes), face detection, editable vector masks, the portrait workspace renderer, `.portrait` projects, and PSD exchange. Existing project data stays in its original format. No project migration is necessary.
+The Retouch module contains Distort, Clone stamp (including blend modes), face detection, editable vector masks, the portrait workspace renderer, the internal editor document codec, and PSD exchange. PSD is the only user-facing editable document format.
 
 ## Register and boot
 
@@ -26,8 +26,8 @@ Load `js/core.js`, the shell components, and your module scripts before the entr
 ```js
 window.ImageEditor.registerModule({
   id: "my-tools",
-  projectExtension: "my-image",
-  accept: "image/*,.my-image",
+  projectExtension: "psd",
+  accept: "image/*,.psd",
   components: [
     "ui", "workspace", "overlay", "viewport", "history",
     "image-input", "controls", "interaction", "export", "project"
@@ -45,7 +45,7 @@ window.ImageEditor.registerModule({
   information: ({ state }) => [["Custom information", "Value"]],
   fileHandlers: [
     {
-      matches: file => /\.my-image$/i.test(file?.name || ""),
+      matches: file => /\.psd$/i.test(file?.name || ""),
       open: (file, { services }) => services.project.openFile(file)
     }
   ],
@@ -78,7 +78,7 @@ The returned context is `{ state, dom, services, module }`. `services` contains 
 | `overlay` | `drawBrush()` redraws the tool overlay. The name is retained for compatibility; modules can draw handles, selections, or nothing. |
 | `history` | `capture()`, `restore(snapshot)`, `bytes(snapshot)`, `reset()`. Optional `handleHistory(action)` returns true when a nested editor consumes undo/redo/reset. Shell stacks are limited to 15 entries and approximately 128 MiB. |
 | `renderer` | Async `renderCanvas()` returns the rendered export canvas. PNG download belongs to the shell. Follow the current 4096-pixel longest-edge export limit reflected in Settings. |
-| `project` | `snapshot()` returns JSON-serializable project data. Any import methods belong here as well; file handlers invoke them. The shell downloads the snapshot using `projectExtension`. |
+| `project` | `snapshot()` returns JSON-serializable project data. This is internal metadata, not a standalone file format. The shell embeds the snapshot in the PSD. `load()` must restore it and retain `moduleData`; `validate()` validates it before image replacement. `sourceImage()` may supply the original source for the PSD backup layer. |
 
 ## Optional module adapters and hooks
 
@@ -90,7 +90,31 @@ The returned context is `{ state, dom, services, module }`. `services` contains 
 
 Common state fields (image, imageInfo, preview dimensions/data, language, quality, zoom, history, and navigation flags) belong to the shell. Use distinct names for module-owned state returned by `createState`; the Retouch module retains its existing flat fields for file and component compatibility.
 
-For another module, replace the Retouch script/style tags with that module's files and change the module ID in the entry script. Runtime switching between modules is not implemented; reload the page to boot a different module. This avoids retaining listeners or edit state from the previous module.
+Both entry pages load the registered module scripts and select an active module using `?module=<id>`. `ImageEditor.listModules()` drives navigation automatically; there is no Retouch/Beauty allowlist. Include a future module’s scripts before the entry script in both pages. Each module still has one set of listeners per page boot. The shared `module-session` service writes a real PSD into IndexedDB before navigation, reloads the same entry path (important for file-origin storage), and imports the PSD with `{flatten:true}` in the next module. Its merged pixels become the new working source, compatible vector masks are retained, and completed pixel processors/settings are cleared so brushes do not rerun previous passes. The source backup is retained as `originalImage`, not as an ever-growing snapshot chain. Normal PSD Open still restores editable metadata; flattening is specific to module navigation. An opaque session ID in the URL keeps separate tabs from overwriting each other. Failed saves prevent navigation. Switching preserves filename, language, quality and view, but starts fresh adjustments and history.
+
+Beauty is implemented in `js/modules/beauty/`. The internal document schema includes `beauty: {version: 2, strokes: [...], automatic: {version: 1, landmarks, settings}}`. Beauty retains Retouch data and replaces only Beauty data. Retouch renders Beauty adjustments after distortion. `automatic.js` uses bounded 768-pixel analysis maps; the full-resolution source retains its fine detail. Saved landmarks render offline. `ImageEditor.createModuleContext(id, base)` creates detached codec/workspace/renderer adapters without mounting another module UI.
+
+## Contract for future modules
+
+All modules use the shared PSD save/import/session services. Their document codec supplies the common source image and feature-mask snapshot schema and preserves the opaque `moduleData` object, even for modules it does not know. Private edit state may be exposed with these hooks:
+
+```js
+captureDocumentState({ state }) {
+  return { version: 1, amount: state.amount };
+},
+restoreDocumentState(data, { state }) {
+  if (data.version !== 1 || !Number.isFinite(data.amount)) throw Error("Invalid tool data");
+  state.amount = data.amount;
+},
+renderDocument(image, data) {
+  // Synchronously modify image.data using the saved parameters.
+  // No UI state or network access: this also runs while another module is active.
+}
+```
+
+The shell stores `captureDocumentState` under the module ID in PSD metadata and invokes `restoreDocumentState` on import into that module. `renderDocument` is called by the shared rendering pipeline in registration `order` (default 100), so effects are included in a normal editable PSD render/export regardless of which module is active. On module navigation these effects are baked into the transferred pixels instead, avoiding repeat processing. All module scripts must be loaded for their pixel processors to run. Unknown module settings are preserved through ordinary PSD re-saves. Module navigation deliberately clears their live processing state after baking.
+
+Retouch and Beauty already invoke `ImageEditor.applyModuleEffects(image, context)` exactly once after their own effects for preview and export. A future module that supplies an independent workspace/renderer must invoke the same helper exactly once at the end, or reuse those adapters. `ImageEditor.hasModuleEffects(context)` tests whether registered module processors have saved state. A renderer used only to build another module’s unprocessed base sets `state.skipDocumentEffects` to avoid applying effects twice. Hooks must validate their own state, be deterministic, retain alpha, and avoid side effects outside the image. Do not implement separate download, transfer, or browser-storage code per module.
 
 ## Verification
 

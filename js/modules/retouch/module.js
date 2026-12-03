@@ -1,8 +1,8 @@
 "use strict";
 window.ImageEditor.registerModule({
   id: "retouch",
-  title: "Retouch",
-  components: ["ui", "geometry", "workspace", "brushes", "features", "masks", "overlay", "viewport", "history", "image-input", "feature-controls", "controls", "interaction", "export", "project", "psd-export", "psd-import"],
+  title: "Retouch", order: 10,
+  components: ["ui", "geometry", "workspace", "brushes", "features", "masks", "overlay", "viewport", "history", "image-input", "feature-controls", "controls", "interaction", "export", "project"],
   help: "D: Distort · S: Clone stamp · Shift-click: select features · Space-drag: pan · P: original · Cmd/Ctrl-Z: undo",
 
   createState() {
@@ -68,24 +68,24 @@ window.ImageEditor.registerModule({
 
 `;
     $("moduleStatus").innerHTML = '<div id="selectionStatus">No feature selected</div>';
-    $("moduleExports").innerHTML = '<button id="btnPSD" class="primary">⬇ Download PSD</button>';
+    $("moduleExports").innerHTML = "";
   },
   ready({ module }) { module.create("renderer"); module.create("demo"); },
   information: ({ state }) => [["Face features", String(state.features.length)]],
   resetImage({ state, services }) {
     services.masks?.cancel();
+    state.beautyStrokes=[];state.beautyAuto=null;
     state.faceMode = true; state.faceSelection = []; state.faceActive = -1;
     state.clone = null; state.cloneSource = null; state.cloneOffset = null; state.cloneStroke = null;
     state.dispX = null; state.dispY = null; state.tone = null;
     state.features = []; state.activeFeature = -1; state.selectedFeatures.clear(); state.hoverFeature = -1;
   },
   fileHandlers: [
-    { matches: file => /\.portrait$/i.test(file?.name || ""), open: (file, { services }) => services.project.openFile(file) },
     { matches: file => /\.psd$/i.test(file?.name || "") || file?.type === "image/vnd.adobe.photoshop", open: (file, { services }) => services["psd-import"].openFile(file) }
   ],
   translateStatus(message, language) {
     if (language === "fr" && message.startsWith("Could not run the face detector: ")) return message.replace("Could not run the face detector: ", "Impossible de lancer la détection : ").replace(" — check your connection and try again.", " — vérifiez votre connexion et réessayez.");
   },
-  accept: "image/*,.psd,.portrait",
-  projectExtension: "portrait"
+  accept: "image/*,.psd",
+  projectExtension: "psd"
 });

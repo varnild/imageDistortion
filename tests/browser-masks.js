@@ -71,7 +71,7 @@
  v.masks.cancel();check(s.features[0].mask.feather===2,'restored session Cancel retains committed mask');
  const unchanged=JSON.stringify(s.features);let rejected=false;try{await v.project.load({...project,version:999});}catch{rejected=true;}
  check(rejected&&JSON.stringify(s.features)===unchanged,'invalid project leaves current work unchanged');
- d.$('language').value='fr';d.$('language').dispatchEvent(new Event('change'));check(d.$('btnSaveProject').textContent==='Enregistrer le projet'&&d.$('btnOpenProject').textContent==='Ouvrir un projet','project controls translated to French');
+ d.$('language').value='fr';d.$('language').dispatchEvent(new Event('change'));check(d.$('btnSaveProject').textContent==='Enregistrer le PSD'&&d.$('btnOpenProject').textContent==='Ouvrir un projet','project controls translated to French');
 
  const psdBytes=await v['psd-export'].create();
  check(String.fromCharCode(...psdBytes.slice(0,4))==='8BPS','PSD has Photoshop file signature');

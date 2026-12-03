@@ -32,3 +32,7 @@ The Face Landmarker combines face detection, FaceMesh landmarks, and blendshape 
 ## GPLv3 compatibility
 
 The identified MIT, BSD-3-Clause, Zlib, and Apache-2.0 components can be included in a GPLv3 project while preserving their notices. Apache-2.0 compatibility is with GPLv3, not GPLv2-only; see the [Apache Software Foundation's explanation](https://www.apache.org/licenses/GPL-compatibility). This inventory records the current components and is not a certification of all future dependency releases.
+
+## Oklab color-conversion equations
+
+Beauty’s skin-temperature adjustment uses the Oklab conversion matrices published by Björn Ottosson in [A perceptual color space for image processing](https://bottosson.github.io/posts/oklab/). The reference implementation is offered in the public domain (and alternatively under MIT). The editor’s JavaScript adjustment and gamut-compression code are first-party code.

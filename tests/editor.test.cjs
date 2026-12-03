@@ -22,6 +22,7 @@ class Element {
   async emit(type, event = {}) {
     for (const callback of this.listeners[type] || []) await callback({ target: this, currentTarget: this, ...event });
   }
+  dispatchEvent(event) {for(const callback of this.listeners[event.type]||[]) callback({type:event.type,target:this});return true;}
   querySelectorAll() { return []; }
   replaceChildren() { this.children = []; }
   append(...children) { this.children.push(...children); }
@@ -35,9 +36,17 @@ class Element {
   getContext() {
     if (this.context) return this.context;
     this.context = new Proxy({
-      drawImage: source => { this.source = source; },
+      drawImage: source => { this.source = source; this.pixels=null; },
       getImageData: (_x, _y, width, height) => {
         const image = { width, height, data: new Uint8ClampedArray(width * height * 4) };
+        const pixels=this.pixels||this.source?.pixels;
+        if(pixels) {
+          for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
+            const sx=Math.min(pixels.width-1,Math.floor((x+.5)*pixels.width/width)),sy=Math.min(pixels.height-1,Math.floor((y+.5)*pixels.height/height));
+            image.data.set(pixels.data.subarray((sy*pixels.width+sx)*4,(sy*pixels.width+sx)*4+4),(y*width+x)*4);
+          }
+          return image;
+        }
         for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
           const i = (y * width + x) * 4;
           image.data.set([(x * 17) % 256, (y * 23) % 256, (x * 7 + y * 11) % 256, 255], i);
@@ -57,7 +66,7 @@ class Element {
   }
 }
 
-function boot(fixture = null) {
+function boot(fixture = null, entry = "photo-distortion-editor.html", environment = {}) {
   const nodes = new Map();
   const $ = id => {
     if (!nodes.has(id)) nodes.set(id, new Element());
@@ -66,15 +75,16 @@ function boot(fixture = null) {
   const document = new Element();
   Object.assign(document, {
     body: new Element(), documentElement: new Element(), getElementById: $,
+    querySelector: () => document.body,
     createTreeWalker: () => ({ nextNode: () => false }),
     createElement: () => new Element(), createTextNode: text => ({ textContent: text })
   });
-  const window = new Element();
+  const window = Object.assign(new Element(),environment.window||{});
   const context = vm.createContext({ window, document, console, setTimeout, clearTimeout, URL, TextEncoder, TextDecoder, Blob, Response, DecompressionStream,
-    structuredClone, btoa, atob, Path2D: class {moveTo(){} bezierCurveTo(){} closePath(){}}, Option: class {}, Image: Element, NodeFilter: { SHOW_TEXT: 4 },
+    structuredClone, btoa, atob, Event, ...environment.globals, Path2D: class {moveTo(){} bezierCurveTo(){} closePath(){}}, Option: class {}, Image: Element, NodeFilter: { SHOW_TEXT: 4 },
     ImageData: class { constructor(width, height) { this.width = width; this.height = height; this.data = new Uint8ClampedArray(width * height * 4); } }
   });
-  const html = fs.readFileSync(path.join(root, "photo-distortion-editor.html"), "utf8");
+  const html = fs.readFileSync(path.join(root, entry), "utf8");
   const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]);
   let app;
   for (const script of scripts) {
@@ -93,14 +103,14 @@ function boot(fixture = null) {
       window.ImageEditor = window.PortraitEditor = { ...api, start(order) { app = api.start(order); return app; } };
     }
   }
-  app.services["image-input"].setOriginal({ width: 16, height: 16 });
+  if(environment.initialImage!==false) app.services["image-input"].setOriginal({ width: 16, height: 16 });
   return { ...app, $, window, context };
 }
 
 test("all scripts load; startup and component registration are guarded", () => {
   const app = boot();
   assert.equal(app.state.workW, 16);
-  assert.equal(Object.keys(app.services).length, 18);
+  assert.equal(Object.keys(app.services).length, 21);
   assert.throws(() => app.window.PortraitEditor.start([]), /already started/);
   assert.throws(() => app.window.PortraitEditor.register("ui", () => {}), /Duplicate/);
 });
@@ -416,7 +426,7 @@ test("file guards reject spoofed types and oversized dimensions before decoding"
   assert.throws(() => safety.psdHeader(asBuffer(psd)), /dimensions/);
   psd.writeUInt32BE(10,14); psd.writeUInt32BE(10,18);
   assert.doesNotThrow(() => safety.psdHeader(asBuffer(psd)));
-  await services["image-input"].loadFile({size:safety.FILE_BYTES_MAX+1,name:"huge.portrait"});
+  await services["image-input"].loadFile({size:safety.FILE_BYTES_MAX+1,name:"huge.psd"});
   assert.equal(state.orig, original);
 });
 
@@ -553,4 +563,489 @@ test("PSD worker preserves native vector masks for editable import", async () =>
   assert.equal(state.features[0].mask.shapes[0].nodes.length,3);
   assert.equal(state.features[0].mask.shapes[0].nodes[1].x,2);
   assert.equal(workers[0].terminated,true);
+});
+
+test("Beauty boots its own UI and paints, undoes, redoes, exports and resets", async () => {
+  const app=boot(null,"beauty-editor.html");
+  const {state,services,$}=app;
+  assert.equal(app.module.id,"beauty");
+  assert.equal(app.module.has("masks"),false);
+  state.beautyRefine=true;state.beautyTool="teeth";state.beautyRadius=150;
+  const before=Array.from(state.outData.data);
+  await $("overlay").emit("pointerdown",{clientX:8,clientY:8,pointerId:1,preventDefault() {}});
+  await $("overlay").emit("pointerup",{pointerId:1});
+  const painted=Array.from(state.outData.data);
+  assert.notDeepEqual(painted,before);
+  assert.equal(state.beautyStrokes.length,1);
+  services.history.undo();assert.deepEqual(Array.from(state.outData.data),before);
+  services.history.redo();assert.deepEqual(Array.from(state.outData.data),painted);
+  const exported=await services.export.renderCanvas();assert.deepEqual(Array.from(exported.pixels.data),painted);
+  state.maxWorkDim=8;services.workspace.fitWorkspace();
+  assert.equal(state.beautyStrokes.length,1);
+  services.history.undo();assert.equal(state.beautyStrokes.length,0);
+  services.history.redo();assert.equal(state.beautyStrokes.length,1);
+  const project=services.project.snapshot();services.project.validate(project);
+  vm.runInContext(`Image = class { set src(value) { this.naturalWidth=16; this.naturalHeight=16; this.onload(); } };`,app.context);
+  services.history.reset();
+  await services.project.load(project);
+  assert.equal(state.beautyStrokes.length,1);
+  assert.equal(state.history.length,0);
+  assert.throws(()=>services.project.validate({...project,beauty:{version:1,strokes:[{...project.beauty.strokes[0],radius:Infinity}]}}),/Invalid/);
+  services.history.reset();assert.equal(state.beautyStrokes.length,0);
+  services.history.undo();assert.equal(state.beautyStrokes.length,1);
+  services["image-input"].setOriginal({width:16,height:16});
+  assert.equal(state.beautyStrokes.length,0);assert.equal(state.history.length,0);
+});
+
+test("Beauty treatments preserve alpha and leave pixels outside the brush untouched",()=>{
+  const {services}=boot(null,"beauty-editor.html");
+  for(const tool of services.effects.tools) {
+    const image={width:9,height:9,data:new Uint8ClampedArray(9*9*4)};
+    for(let i=0;i<image.data.length;i+=4) image.data.set([160,130,90,255],i);
+    const center=(4*9+4)*4;image.data.set([95,70,45,180],center);
+    const before=Array.from(image.data);
+    services.effects.dab(image,{tool,radius:.3,strength:.8,color:"#4080c0",brightness:.3},{x:4/9,y:4/9});
+    assert.notDeepEqual(Array.from(image.data.slice(center,center+3)),before.slice(center,center+3),tool);
+    assert.deepEqual(Array.from(image.data.slice(0,4)),before.slice(0,4));
+    for(let i=3;i<image.data.length;i+=4) assert.equal(image.data[i],before[i]);
+    assert.ok(Array.from(image.data).every(Number.isFinite));
+  }
+});
+
+test("embedded project data preserves both modules through Retouch → Beauty → Retouch",async()=>{
+  const retouch=boot();
+  retouch.state.dispX[20]=1.25;retouch.state.tone[30]=.12;
+  retouch.state.documentModules={"future-tool":{version:1,settings:{amount:.65}}};
+  const original=retouch.services.project.snapshot();
+  const beauty=boot(null,"beauty-editor.html");
+  vm.runInContext(`Image = class { set src(value) { this.naturalWidth=16; this.naturalHeight=16; this.onload(); } };`,beauty.context);
+  await beauty.services.project.load(original);
+  assert.equal(beauty.module.definition.projectExtension,"psd");
+  for(const app of [retouch,beauty]) {
+    const handlers=app.module.definition.fileHandlers;
+    assert.ok(handlers.some(h=>h.matches({name:"photo.psd"})));
+    assert.ok(!handlers.some(h=>h.matches({name:"photo.portrait"})));
+    assert.ok(!app.module.definition.accept.includes(".portrait"));
+    assert.ok(!handlers.some(h=>h.matches({name:"photo.unsupported"})));
+  }
+  beauty.state.beautyRefine=true;beauty.state.beautyTool="iris";
+  await beauty.$("overlay").emit("pointerdown",{clientX:8,clientY:8,pointerId:1,preventDefault(){}});
+  await beauty.$("overlay").emit("pointerup",{pointerId:1});
+  const shared=beauty.services.project.snapshot();
+  assert.equal(shared.workspace.x,original.workspace.x);
+  assert.equal(shared.workspace.tone,original.workspace.tone);
+  assert.deepEqual(shared.features,original.features);
+  assert.equal(shared.beauty.strokes.length,1);
+  vm.runInContext(`Image = class { set src(value) { this.naturalWidth=16; this.naturalHeight=16; this.onload(); } };`,retouch.context);
+  await retouch.services.project.load(shared);
+  assert.equal(retouch.state.dispX[20],1.25);
+  assert.equal(retouch.state.beautyStrokes.length,1);
+  const displayed=Array.from(retouch.$("view").pixels.data);
+  const savedStrokes=retouch.state.beautyStrokes;retouch.state.beautyStrokes=[];
+  retouch.services.workspace.requestFullRender();
+  assert.notDeepEqual(Array.from(retouch.$("view").pixels.data),displayed);
+  retouch.state.beautyStrokes=savedStrokes;
+  retouch.state.tone[40]=.25;
+  const again=retouch.services.project.snapshot();
+  assert.equal(again.moduleData["future-tool"].settings.amount,.65);
+  await beauty.services.project.load(again);
+  assert.equal(beauty.state.beautyStrokes.length,1);
+  assert.equal(beauty.services.project.snapshot().workspace.tone,again.workspace.tone);
+  assert.throws(()=>retouch.services.project.validate({...again,beauty:{version:1,strokes:[{tool:"invalid"}]}}),/Invalid/);
+  beauty.services["image-input"].setOriginal({width:16,height:16});
+  const fresh=beauty.services.project.snapshot();
+  assert.ok(Array.from(retouch.services.project.decode(fresh.workspace.x,256)).every(v=>v===0));
+  assert.equal(fresh.beauty.strokes.length,0);
+});
+
+test("Beauty opens PSD merged pixels using the shared worker and preserves edits on failure",async()=>{
+  const app=boot(null,"beauty-editor.html"),workers=[];
+  realPsdWorker(app.context,workers);
+  const buffer=psdFixture();
+  await app.services.project.openPsd({name:"portrait.psd",size:buffer.byteLength,arrayBuffer:async()=>buffer});
+  assert.equal(app.state.workW,2);assert.equal(app.state.imageInfo.format,"PSD");
+  assert.equal(workers[0].terminated,true);
+  const previous=app.state.orig;
+  await assert.rejects(app.services.project.openPsd({name:"bad.psd",size:26,arrayBuffer:async()=>new ArrayBuffer(26)}),/Invalid/);
+  assert.equal(app.state.orig,previous);
+});
+
+test("local-file PSD import loads a self-contained Blob worker and releases its URL",async()=>{
+  const {Worker:NodeWorker}=require("node:worker_threads");
+  const {resolveObjectURL}=require("node:buffer");
+  const app=boot(null,"beauty-editor.html");
+  const document=app.context.document;
+  document.baseURI="file://"+path.join(root,"beauty-editor.html");
+  const createElement=document.createElement;
+  let loaded=0,removed=0,terminated=0,sourceUrl;
+  document.createElement=tag=>{
+    const element=createElement(tag);
+    if(tag==="script") element.remove=()=>{removed++;};
+    return element;
+  };
+  document.head={append(script){
+    loaded++;
+    const filename=require("node:url").fileURLToPath(script.src);
+    vm.runInContext(fs.readFileSync(filename,"utf8"),app.context,{filename});
+    queueMicrotask(()=>script.emit("load"));
+  }};
+  app.context.Worker=class {
+    constructor(url) {
+      sourceUrl=url;
+      assert.match(url,/^blob:/);
+      const blob=resolveObjectURL(url);
+      assert.ok(blob,"worker URL must still be live during startup");
+      this.ready=blob.text().then(source=>{
+        assert.ok(!source.includes('importScripts("../../vendor/'));
+        this.worker=new NodeWorker(`
+          const {parentPort,workerData}=require('node:worker_threads');
+          const vm=require('node:vm');
+          const sandbox={ArrayBuffer,Uint8Array,Uint8ClampedArray,DataView,console};
+          sandbox.self=sandbox;
+          sandbox.postMessage=(data,transfer)=>parentPort.postMessage(data,transfer);
+          const context=vm.createContext(sandbox);
+          vm.runInContext(workerData,context);
+          parentPort.on('message',data=>sandbox.onmessage({data}));
+        `,{eval:true,workerData:source});
+        this.worker.on("message",data=>this.onmessage?.({data}));
+        this.worker.on("error",error=>this.onerror?.(error));
+      });
+    }
+    postMessage(data,transfer) {this.ready.then(()=>this.worker.postMessage(data,transfer));}
+    terminate(){terminated++;this.worker.terminate();}
+  };
+  const buffer=psdFixture();
+  await app.services.project.openPsd({name:"local.psd",size:buffer.byteLength,arrayBuffer:async()=>buffer});
+  assert.equal(app.state.workW,2);assert.equal(app.state.workH,2);
+  assert.equal(loaded,1);assert.equal(removed,1);assert.equal(terminated,1);
+  assert.equal(resolveObjectURL(sourceUrl),undefined,"Blob URL is revoked on completion");
+  const second=psdFixture();
+  await app.services.project.openPsd({name:"second.psd",size:second.byteLength,arrayBuffer:async()=>second});
+  assert.equal(loaded,1,"the inert parser bundle is reused");assert.equal(terminated,2);
+  const previous=app.state.orig;
+  app.context.Worker=class {constructor(url){sourceUrl=url;throw Error("Worker blocked");}};
+  const third=psdFixture();
+  await assert.rejects(app.services.project.openPsd({name:"third.psd",size:third.byteLength,arrayBuffer:async()=>third}),/Worker blocked/);
+  assert.equal(app.state.orig,previous);
+  assert.equal(resolveObjectURL(sourceUrl),undefined,"startup failure also revokes the Blob URL");
+});
+
+test("generated local PSD worker matches the parser and worker sources",()=>{
+  const {execFileSync}=require("node:child_process");
+  execFileSync(process.execPath,[path.join(root,"scripts/build-psd-local-worker.cjs"),"--check"]);
+});
+
+test("automatic Beauty targets skin, compact blemishes, teeth and iris while protecting background, pupils and lips",()=>{
+  const {portraitFixture}=require("./beauty-fixture.cjs");
+  const {services}=boot(null,"beauty-editor.html"),engine=services.effects.automatic;
+  const fixture=portraitFixture(),original={width:fixture.width,height:fixture.height,data:fixture.data.slice()};
+  const auto={version:1,landmarks:fixture.landmarks,settings:{...engine.natural(),brightness:.3,iris:.8}};
+  engine.validate(auto);engine.apply(fixture,auto);
+  assert.deepEqual(fixture.pixel(fixture,.02,.02),fixture.pixel(original,.02,.02),"background stays unchanged");
+  assert.deepEqual(fixture.pixel(fixture,.35,.4),fixture.pixel(original,.35,.4),"pupil stays unchanged");
+  assert.deepEqual(fixture.pixel(fixture,.5,.75),fixture.pixel(original,.5,.75),"lip stays unchanged");
+  assert.notDeepEqual(fixture.pixel(fixture,.7,.55),fixture.pixel(original,.7,.55),"skin is treated");
+  const tooth=fixture.pixel(fixture,.5,.7),oldTooth=fixture.pixel(original,.5,.7);
+  assert.ok(tooth[2]>oldTooth[2],"yellow teeth are neutralized");
+  assert.ok(Math.abs(tooth[0]-tooth[2])<Math.abs(oldTooth[0]-oldTooth[2]),"tooth color cast decreases");
+  const iris=fixture.pixel(fixture,.375,.4),oldIris=fixture.pixel(original,.375,.4);
+  assert.ok(iris[2]-iris[0]>oldIris[2]-oldIris[0],"only the detected iris receives the selected hue");
+  const blemishOnly={width:fixture.width,height:fixture.height,data:original.data.slice()};
+  engine.apply(blemishOnly,{...auto,settings:{...engine.defaults(),blemishes:1}});
+  assert.ok(fixture.pixel(blemishOnly,.4,.54)[1]>fixture.pixel(original,.4,.54)[1],"compact red spot is reduced automatically");
+  for(let i=3;i<fixture.data.length;i+=4) assert.equal(fixture.data[i],original.data[i]);
+  const disabled={width:fixture.width,height:fixture.height,data:original.data.slice()};
+  engine.apply(disabled,{...auto,settings:engine.defaults()});assert.deepEqual(disabled.data,original.data);
+});
+
+test("face analysis and sliders need no painting; undo, quality and shared projects retain automatic settings",async()=>{
+  const {portraitFixture}=require("./beauty-fixture.cjs");
+  const fixture=portraitFixture(16,16),app=boot(null,"beauty-editor.html");
+  app.services.detector.find=async()=>fixture.landmarks;
+  await app.$("beautyNatural").emit("click");
+  assert.equal(app.state.beautyStrokes.length,0);
+  assert.equal(app.state.beautyAuto.landmarks.length,478);
+  assert.equal(app.state.beautyAuto.settings.smooth,.4);
+  assert.equal(app.state.beautyRefine,false,"the automatic filter does not require a brush");
+  const preview=Array.from(app.state.outData.data);
+  const exported=await app.services.export.renderCanvas();
+  assert.deepEqual(Array.from(exported.pixels.data),preview,"automatic PNG rendering matches the preview at the same resolution");
+  const count=app.state.history.length;
+  await app.$("beauty_smooth").emit("input",{target:{value:"65"}});
+  await app.$("beauty_smooth").emit("input",{target:{value:"70"}});
+  await app.$("beauty_smooth").emit("change");
+  assert.equal(app.state.history.length,count+1,"one history entry per slider gesture");
+  assert.equal(app.state.beautyAuto.settings.smooth,.7);
+  app.services.history.undo();assert.equal(app.state.beautyAuto.settings.smooth,.4);
+  app.services.history.redo();assert.equal(app.state.beautyAuto.settings.smooth,.7);
+  app.state.maxWorkDim=8;app.services.workspace.fitWorkspace();
+  assert.equal(app.state.beautyAuto.settings.smooth,.7);
+  await app.$("beauty_forehead").emit("input",{target:{value:"80"}});
+  await app.$("beauty_forehead").emit("change");
+  app.services.history.undo();assert.equal(app.state.beautyAuto.settings.forehead,.5);
+  app.services.history.redo();assert.equal(app.state.beautyAuto.settings.forehead,.8);
+  const project=app.services.project.snapshot();
+  assert.equal(project.beauty.automatic.settings.forehead,.8);
+  assert.equal(project.beauty.version,2);
+  const retouch=boot();
+  vm.runInContext(`Image=class {set src(v){this.naturalWidth=16;this.naturalHeight=16;this.onload();}}`,retouch.context);
+  await retouch.services.project.load(project);
+  assert.equal(retouch.state.beautyAuto.settings.smooth,.7);
+  assert.equal(retouch.state.beautyAuto.settings.forehead,.8);
+  const saved=retouch.services.project.snapshot();
+  vm.runInContext(`Image=class {set src(v){this.naturalWidth=16;this.naturalHeight=16;this.onload();}}`,app.context);
+  await app.services.project.load(saved);
+  assert.equal(app.state.beautyAuto.settings.smooth,.7);
+  assert.equal(app.state.beautyAuto.landmarks.length,478);
+  assert.equal(app.state.beautyAuto.settings.forehead,.8);
+  app.services.history.reset();assert.equal(app.state.beautyAuto.settings.smooth,0);
+  app.services.history.undo();assert.equal(app.state.beautyAuto.settings.smooth,.7);
+  const corrupted=structuredClone(saved);corrupted.beauty.automatic.landmarks[0].x=Infinity;
+  assert.throws(()=>app.services.project.validate(corrupted),/Invalid Beauty landmarks/);
+});
+
+test("face analysis ignores stale results, handles no face and permits retry after errors",async()=>{
+  const app=boot(null,"beauty-editor.html");
+  let resolve;app.services.detector.find=()=>new Promise(r=>{resolve=r;});
+  const pending=app.services.detector.analyze(true);
+  app.services["image-input"].setOriginal({width:16,height:16});resolve(null);await pending;
+  assert.equal(app.state.beautyAuto.landmarks,null);assert.equal(app.state.beautyDetecting,false);
+  app.services.detector.find=async()=>null;await app.services.detector.analyze(true);
+  assert.match(app.state.lastStatus,/No face detected/);assert.equal(app.$("beauty_smooth").disabled,true);
+  app.services.detector.find=async()=>{throw Error("offline");};await app.services.detector.analyze(true);
+  assert.match(app.state.lastStatus,/offline/);assert.equal(app.state.beautyDetecting,false);
+  app.services.detector.find=async()=>require("./beauty-fixture.cjs").portraitFixture().landmarks;
+  await app.services.detector.analyze(true);assert.equal(app.state.beautyAuto.landmarks.length,478);
+});
+
+test("forehead coverage reaches above the detected oval and rejects nearby dark hair",()=>{
+  const {services}=boot(null,"beauty-editor.html"),engine=services.effects.automatic;
+  const fixture=require("./beauty-fixture.cjs").portraitFixture();
+  for(const [index,weight] of [[10,1],[338,.97],[297,.85],[332,.65],[284,.4],[251,.18],[389,.05],[109,.97],[67,.85],[103,.65],[54,.4],[21,.18],[162,.05]]) fixture.landmarks[index].y+=.15*weight;
+  for(let y=19;y<27;y++) for(let x=94;x<106;x++) fixture.data.set([15,13,12,255],(y*fixture.width+x)*4);
+  const p0=engine.prepare(fixture,fixture.landmarks,0),p1=engine.prepare(fixture,fixture.landmarks,.5),p2=engine.prepare(fixture,fixture.landmarks,1);
+  const forehead=Math.floor(.16*fixture.height)*fixture.width+Math.floor(.5*fixture.width);
+  const hair=22*fixture.width+100;
+  assert.equal(p0.skin[forehead],0);
+  assert.ok(p1.skin[forehead]>.8,"default extension covers exposed upper forehead");
+  assert.ok(p2.skin[hair]<.01,"dark hair does not receive the extended skin filter");
+  const original=fixture.data.slice();
+  engine.apply(fixture,{version:1,landmarks:fixture.landmarks,settings:{...engine.defaults(),forehead:1,warmth:.8}});
+  assert.notDeepEqual(Array.from(fixture.data.slice(forehead*4,forehead*4+3)),Array.from(original.slice(forehead*4,forehead*4+3)));
+  assert.deepEqual(Array.from(fixture.data.slice(hair*4,hair*4+4)),Array.from(original.slice(hair*4,hair*4+4)));
+});
+
+test("skin warmth visibly shifts warm/cool chroma while retaining perceptual lightness and protecting other regions",()=>{
+  const {services}=boot(null,"beauty-editor.html"),engine=services.effects.automatic;
+  const fixture=require("./beauty-fixture.cjs").portraitFixture();
+  const original={width:fixture.width,height:fixture.height,data:fixture.data.slice()};
+  function lightness(rgb) {
+    const [r,g,b]=rgb.slice(0,3).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
+    return .2104542553*Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b)+.793617785*Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b)-.0040720468*Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);
+  }
+  const before=fixture.pixel(original,.7,.55),outputs=[];
+  for(const warmth of [-1,1]) {
+    const result={width:fixture.width,height:fixture.height,data:original.data.slice()};
+    engine.apply(result,{version:1,landmarks:fixture.landmarks,settings:{...engine.defaults(),warmth}});
+    const after=fixture.pixel(result,.7,.55);outputs.push(after);
+    assert.ok(Math.abs(lightness(after)-lightness(before))<.003,"lightness stays stable");
+    assert.ok(Math.max(...after.slice(0,3).map((v,c)=>Math.abs(v-before[c])))>15,"control has a visible range");
+    for(const [x,y] of [[.02,.02],[.35,.4],[.5,.75]]) assert.deepEqual(fixture.pixel(result,x,y),fixture.pixel(original,x,y));
+  }
+  assert.ok(outputs[1][0]-outputs[1][2]>outputs[0][0]-outputs[0][2]);
+});
+
+test("eye-whites control reaches a brighter neutral result without changing irises or pupils",()=>{
+  const {services}=boot(null,"beauty-editor.html"),engine=services.effects.automatic;
+  const fixture=require("./beauty-fixture.cjs").portraitFixture(),original={width:fixture.width,height:fixture.height,data:fixture.data.slice()};
+  const results=[];
+  for(const whites of [0,.5,1]) {
+    const result={width:fixture.width,height:fixture.height,data:original.data.slice()};
+    engine.apply(result,{version:1,landmarks:fixture.landmarks,settings:{...engine.defaults(),whites}});
+    results.push(fixture.pixel(result,.28,.4));
+    for(const [x,y] of [[.35,.4],[.375,.4],[.5,.75],[.02,.02]]) assert.deepEqual(fixture.pixel(result,x,y),fixture.pixel(original,x,y));
+  }
+  const luminance=rgb=>.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+  assert.ok(luminance(results[2])-luminance(results[0])>25,"maximum whitening is substantially brighter");
+  assert.ok(luminance(results[1])>luminance(results[0])&&luminance(results[1])<luminance(results[2]));
+  assert.ok(Math.max(...results[2].slice(0,3))-Math.min(...results[2].slice(0,3))<5,"red/yellow cast is neutralized");
+});
+
+function enableEmbeddedPsd(app) {
+  app.context.DOMParser=class {
+    parseFromString(xml) {return {getElementsByTagNameNS(_ns,name){
+      const match=xml.match(new RegExp('<portrait:'+name+'>([^<]*)</portrait:'+name+'>'));
+      return match?[{textContent:match[1],getAttribute:()=>null}]:[];
+    }};}
+  };
+  vm.runInContext(`Image=class {set src(v){this.naturalWidth=16;this.naturalHeight=16;this.onload();}}`,app.context);
+  realPsdWorker(app.context,[]);
+}
+
+test("real PSD files preserve Retouch masks and Beauty settings through both modules",async()=>{
+  const retouch=boot();enableEmbeddedPsd(retouch);
+  retouch.state.dispX[20]=1.25;retouch.state.tone[30]=.12;
+  retouch.state.features=[{name:"Mask",pts:[{x:3,y:3},{x:12,y:3},{x:9,y:12}]}];
+  const bytes=await retouch.services["psd-export"].create();
+  assert.equal(String.fromCharCode(...bytes.slice(0,4)),"8BPS");
+  const beauty=boot(null,"beauty-editor.html");enableEmbeddedPsd(beauty);
+  const opened=await beauty.services["psd-import"].load(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
+  assert.equal(opened.exact,true);
+  assert.equal(beauty.state.retouchProject.features.length,1);
+  assert.equal(beauty.services.project.snapshot().workspace.x,retouch.services.project.snapshot().workspace.x);
+  beauty.state.beautyAuto={version:1,landmarks:require("./beauty-fixture.cjs").portraitFixture().landmarks,settings:{...beauty.services.effects.automatic.natural(),forehead:.8}};
+  const updated=await beauty.services["psd-export"].create();
+  const result=await retouch.services["psd-import"].load(updated.buffer.slice(updated.byteOffset,updated.byteOffset+updated.byteLength));
+  assert.equal(result.exact,true);assert.equal(retouch.state.features.length,1);
+  assert.equal(retouch.state.dispX[20],1.25);
+  assert.equal(retouch.state.beautyAuto.settings.forehead,.8);
+  assert.equal(retouch.state.beautyAuto.settings.smooth,.4);
+});
+
+function sessionStorageFixture() {
+  const records=new Map(),options={failWrite:false};
+  const db={close(){},createObjectStore(){},transaction(){
+    const tx={objectStore(){return {
+      get(key){const req={};queueMicrotask(()=>{req.result=structuredClone(records.get(key));req.onsuccess();});return req;},
+      put(value,key){queueMicrotask(()=>{
+        if(options.failWrite){tx.error=Error("Storage quota exceeded");tx.onabort();}
+        else {records.set(key,structuredClone(value));tx.oncomplete();}
+      });}
+    };}};return tx;
+  }};
+  return {records,options,indexedDB:{open(){const request={};queueMicrotask(()=>{request.result=db;request.onsuccess();});return request;}}};
+}
+function modulePage(entry,href,storage,initialImage=true) {
+  const navigated=[];
+  const app=boot(null,entry,{initialImage,window:{location:{href,assign:url=>navigated.push(url)},indexedDB:storage.indexedDB,crypto:{randomUUID:()=>"test-session"}},globals:{Uint8Array,Uint8ClampedArray,ArrayBuffer}});
+  enableEmbeddedPsd(app);return {...app,navigated};
+}
+
+test("module links flatten a real PSD into the next working base while preserving the original",async()=>{
+  const storage=sessionStorageFixture();
+  const retouch=modulePage("photo-distortion-editor.html","file:///editor/photo-distortion-editor.html",storage);
+  retouch.state.tone[30]=.2;retouch.state.imageInfo={name:"portrait.jpg",format:"JPEG",bytes:1234};
+  retouch.state.language="fr";retouch.state.maxWorkDim=512;
+  assert.equal(await retouch.services["module-session"].switchTo("beauty"),true);
+  assert.equal(retouch.navigated.length,1);
+  const record=storage.records.get("test-session");
+  assert.equal(String.fromCharCode(...record.psd.slice(0,4)),"8BPS");
+  const next=new URL(retouch.navigated[0]);
+  assert.equal(next.pathname,"/editor/photo-distortion-editor.html","same file path retains local-file storage access");
+  assert.equal(next.searchParams.get("module"),"beauty");
+  const beauty=modulePage("photo-distortion-editor.html",next.href,storage,false);
+  assert.equal(beauty.module.id,"beauty");
+  await beauty.services["module-session"].ready;
+  assert.equal(beauty.state.imageInfo.name,"portrait.jpg");assert.equal(beauty.state.language,"fr");
+  assert.equal(beauty.state.maxWorkDim,512);
+  assert.ok(Array.from(retouch.services.project.decode(beauty.services.project.snapshot().workspace.tone,256)).every(v=>v===0),"prior density is baked rather than reapplied");
+  assert.equal(beauty.state.documentOriginal.png,retouch.services.project.snapshot().image.png);
+  beauty.state.beautyAuto={version:1,landmarks:require("./beauty-fixture.cjs").portraitFixture().landmarks,settings:{...beauty.services.effects.automatic.natural(),forehead:.85}};
+  assert.equal(await beauty.services["module-session"].switchTo("retouch"),true);
+  const returned=modulePage("photo-distortion-editor.html",beauty.navigated[0],storage,false);
+  await returned.services["module-session"].ready;
+  assert.equal(returned.state.beautyAuto,null,"Beauty is baked into the new Retouch base");
+  assert.equal(returned.state.documentOriginal.png,beauty.state.documentOriginal.png);
+  assert.equal(returned.state.imageInfo.name,"portrait.jpg");
+  assert.equal(storage.records.size,1,"switches replace the same tab's saved PSD");
+});
+
+test("module switching stays on the current image when browser save or PSD export fails",async()=>{
+  const storage=sessionStorageFixture();storage.options.failWrite=true;
+  const app=modulePage("beauty-editor.html","https://example.test/beauty-editor.html",storage);
+  const original=app.state.orig;
+  assert.equal(await app.services["module-session"].switchTo("retouch"),false);
+  assert.equal(app.navigated.length,0);assert.equal(app.state.orig,original);
+  assert.match(app.state.lastStatus,/quota/);assert.equal(app.services["module-session"].isBusy(),false);
+  storage.options.failWrite=false;
+  app.services["psd-export"].create=async()=>{throw Error("Export failed");};
+  assert.equal(await app.services["module-session"].switchTo("retouch"),false);
+  assert.equal(app.navigated.length,0);assert.equal(app.state.orig,original);
+  assert.match(app.state.lastStatus,/Export failed/);
+});
+
+test("future modules appear in the registry navigation and inherit PSD switching without a hardcoded pair",async()=>{
+  const storage=sessionStorageFixture(),app=modulePage("photo-distortion-editor.html","https://example.test/photo-distortion-editor.html",storage);
+  app.window.ImageEditor.registerModule({id:"future-tools",title:"Future tools",components:[]});
+  app.services["module-session"].refreshNav();
+  assert.ok(app.$("moduleNav").children.some(child=>child.textContent==="Future tools"));
+  assert.equal(await app.services["module-session"].switchTo("future-tools"),true);
+  assert.equal(new URL(app.navigated[0]).searchParams.get("module"),"future-tools");
+  assert.equal(String.fromCharCode(...storage.records.get("test-session").psd.slice(0,4)),"8BPS");
+});
+
+test("the shell preserves unknown module states in PSD and restores registered module state hooks",async()=>{
+  const storage=sessionStorageFixture(),source=modulePage("photo-distortion-editor.html","https://example.test/photo-distortion-editor.html",storage);
+  source.state.documentModules={"future-tools":{version:1,strength:.85}};
+  source.module.definition.captureDocumentState=()=>({version:1,customSetting:"saved by shell"});
+  const firstPsd=await source.services["psd-export"].create();
+  const target=modulePage("beauty-editor.html","https://example.test/beauty-editor.html",storage,false);
+  await target.services["psd-import"].load(firstPsd.buffer.slice(firstPsd.byteOffset,firstPsd.byteOffset+firstPsd.byteLength));
+  assert.equal(target.state.documentModules["future-tools"].strength,.85);
+  const secondPsd=await target.services["psd-export"].create();
+  const back=modulePage("photo-distortion-editor.html","https://example.test/photo-distortion-editor.html",storage,false);
+  back.module.definition.restoreDocumentState=(data,{state})=>{state.customSetting=data.customSetting;};
+  await back.services["psd-import"].load(secondPsd.buffer.slice(secondPsd.byteOffset,secondPsd.byteOffset+secondPsd.byteLength));
+  assert.equal(back.state.customSetting,"saved by shell");
+  assert.equal(back.state.documentModules["future-tools"].strength,.85);
+});
+
+test("a future module's pixel renderer stays visible in Retouch and Beauty without applying twice",async()=>{
+  const storage=sessionStorageFixture(),source=modulePage("photo-distortion-editor.html","https://example.test/photo-distortion-editor.html",storage);
+  function install(app) {
+    const starts=[];
+    app.window.ImageEditor.registerModule({id:"future-glow",title:"Glow",components:[],renderDocument(image,data){
+      starts.push(image.data[0]);for(let i=0;i<image.data.length;i+=4) image.data[i]+=data.amount;
+    }});return starts;
+  }
+  install(source);source.state.documentModules={"future-glow":{amount:10}};
+  source.services.workspace.requestFullRender();assert.equal(source.$("view").pixels.data[0],10);
+  assert.equal((await source.services.export.renderCanvas()).pixels.data[0],10);
+  await source.services["module-session"].switchTo("beauty");
+  const target=modulePage("photo-distortion-editor.html",source.navigated[0],storage,false),starts=install(target);
+  await target.services["module-session"].ready;
+  assert.equal(target.state.outData.data[0],10);
+  assert.equal((await target.services.export.renderCanvas()).pixels.data[0],10);
+  assert.equal(starts.length,0,"baked future edits are not reprocessed after switching");
+  assert.equal(Object.keys(target.state.documentModules).length,0);
+});
+
+test("Save PSD downloads only a PSD from both module pages",async()=>{
+  for(const entry of ["photo-distortion-editor.html","beauty-editor.html"]) {
+    const app=boot(null,entry);enableEmbeddedPsd(app);
+    const createElement=app.context.document.createElement,downloads=[];
+    app.context.document.createElement=tag=>{
+      const element=createElement(tag);if(tag==="a") element.click=()=>downloads.push(element.download);return element;
+    };
+    await app.$("btnSaveProject").click();
+    assert.equal(downloads.length,1);assert.match(downloads[0],/\.psd$/);
+    assert.equal(app.$("btnSaveProject").disabled,false);
+    assert.ok(!app.module.definition.fileHandlers.some(h=>h.matches({name:"old.unsupported"})));
+  }
+});
+
+test("a Beauty-to-Retouch switch preserves the finished pixels and removes Beauty from the brush redraw path",async()=>{
+  const storage=sessionStorageFixture(),source=modulePage("beauty-editor.html","https://example.test/beauty-editor.html",storage);
+  source.state.beautyAuto={version:1,landmarks:require("./beauty-fixture.cjs").portraitFixture().landmarks,settings:{...source.services.effects.automatic.natural(),brightness:.25}};
+  source.services.workspace.requestFullRender();
+  const finished=Array.from(source.state.outData.data);
+  const png=source.services.project.snapshot().image.png;
+  const marker="data:image/png;base64,"+Buffer.concat([Buffer.from(png.slice(22),"base64"),Buffer.from("original backup")]).toString("base64");
+  source.state.documentOriginal={width:16,height:16,png:marker};
+  await source.services["module-session"].switchTo("retouch");
+  const target=modulePage("beauty-editor.html",source.navigated[0],storage,false);
+  await target.services["module-session"].ready;
+  assert.deepEqual(Array.from(target.state.srcData.data),finished,"the finished Beauty pixels become the new working source");
+  assert.equal(target.state.beautyAuto,null);assert.equal(target.state.beautyStrokes.length,0);
+  assert.equal(target.state.documentOriginal.png,marker,"the true original remains separate from the baked working base");
+  const engine=target.module.create("beauty-effects").automatic,apply=engine.apply;
+  let calls=0;engine.apply=(...args)=>{calls++;return apply(...args);};
+  target.state.dragging=true;target.state.faceMode=false;target.state.radius=3;
+  for(let i=0;i<12;i++) target.services.brushes.applyDrag(8,8,1,.5);
+  target.state.dragging=false;
+  assert.equal(calls,0,"brush movement never recomputes the prior Beauty pass");
+  assert.ok(Array.from(target.state.dispX).some(value=>value!==0),"the Retouch brush still edits the flattened result");
+  const snapshot=target.services.project.snapshot();assert.equal(snapshot.originalImage.png,marker);
+  const corrupt=structuredClone(snapshot);corrupt.originalImage.width=17;
+  assert.throws(()=>target.services.project.validate(corrupt),/dimensions mismatch/);
 });

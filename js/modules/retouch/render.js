@@ -1,5 +1,5 @@
 "use strict";
-window.ImageEditor.registerModuleComponent("retouch", "renderer", ({ state, dom, services }) => {
+window.ImageEditor.registerModuleComponent("retouch", "renderer", ({ state, dom, services, module }) => {
   const tick = () => new Promise(r => setTimeout(r, 0));
   async function renderCanvas() {
     if (!state.orig) return null;
@@ -26,19 +26,13 @@ window.ImageEditor.registerModuleComponent("retouch", "renderer", ({ state, dom,
           let sx = x - dX / kx, sy = y - dY / ky;
           if (sx < 0) sx = 0; else if (sx > W - 1) sx = W - 1;
           if (sy < 0) sy = 0; else if (sy > H - 1) sy = H - 1;
-          let xi = sx | 0, yi = sy | 0;
-          let fx = sx - xi, fy = sy - yi;
-          if (xi > W - 2) { xi = W - 2; fx = 1; }
-          if (yi > H - 2) { yi = H - 2; fy = 1; }
-          const j = (yi * W + xi) * 4;
-          const w0 = (1 - fx) * (1 - fy), w1 = fx * (1 - fy),
-                w2 = (1 - fx) * fy, w3 = fx * fy;
-          od[i]   = src[j]     * w0 + src[j+4]    * w1 + src[j+W*4]    * w2 + src[j+W*4+4] * w3;
-          od[i+1] = src[j+1]   * w0 + src[j+5]    * w1 + src[j+W*4+1]  * w2 + src[j+W*4+5] * w3;
-          od[i+2] = src[j+2]   * w0 + src[j+6]    * w1 + src[j+W*4+2]  * w2 + src[j+W*4+6] * w3;
+          const xi=Math.floor(sx),yi=Math.floor(sy),fx=sx-xi,fy=sy-yi;
+          const nextX=Math.min(W-1,xi+1),nextY=Math.min(H-1,yi+1);
+          const j=(yi*W+xi)*4,j1=(yi*W+nextX)*4,j2=(nextY*W+xi)*4,j3=(nextY*W+nextX)*4;
+          const w0=(1-fx)*(1-fy),w1=fx*(1-fy),w2=(1-fx)*fy,w3=fx*fy;
+          for(let ch=0;ch<4;ch++) od[i+ch]=src[j+ch]*w0+src[j1+ch]*w1+src[j2+ch]*w2+src[j3+ch]*w3;
           const brightness = services.workspace.sampleField(state.tone, state.workW, state.workH, wx - 0.5, wy - 0.5) * 255;
           od[i] += brightness; od[i+1] += brightness; od[i+2] += brightness;
-          od[i+3] = src[j+3]   * w0 + src[j+7]    * w1 + src[j+W*4+3]  * w2 + src[j+W*4+7] * w3;
           if (state.clone) {
             const sample = field => services.workspace.sampleField(field, state.workW, state.workH, wx - .5, wy - .5);
             const alpha = sample(state.clone[3]);
@@ -50,6 +44,12 @@ window.ImageEditor.registerModuleComponent("retouch", "renderer", ({ state, dom,
           await tick();
         }
       }
+      if(state.beautyAuto?.landmarks) for(let row=0;row<H;row+=96) {
+        module.create("beauty-effects").automatic.apply(out,state.beautyAuto,out,row,row+96);
+        await tick();
+      }
+      if(state.beautyStrokes?.length) module.create("beauty-effects").replay(out,state.beautyStrokes);
+      window.ImageEditor.applyModuleEffects(out,{state,dom,services,module});
       cx.putImageData(out, 0, 0);
       return c;
   }
