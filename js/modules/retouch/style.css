@@ -1,20 +1,166 @@
-/* Portrait tool panels and overlays. */
-#brushPanel, #featurePanel { border-top: 0; padding-top: 0; }
-.feature-list { display: grid; gap: 6px; margin-bottom: 12px; }
-.feature-list label { display: flex; align-items: center; gap: 8px; }
-.feature-list input { accent-color: var(--accent); }
-.angle-controls { display: flex; align-items: center; gap: 8px; }
-.angle-controls input { width: 54px; padding: 4px; color: var(--text); background: #20242e; border: 1px solid var(--line); border-radius: 6px; text-align: center; font: inherit; }
-.angle-dial { position: relative; width: 76px; height: 76px; padding: 0; border: 2px solid var(--line); border-radius: 50%; touch-action: none; }
-.angle-dial::after { content: ""; position: absolute; width: 8px; height: 8px; left: 50%; top: 50%; border-radius: 50%; background: var(--accent); transform: translate(-50%, -50%); }
-.angle-hand { position: absolute; left: calc(50% - 2px); bottom: 50%; width: 4px; height: 28px; border-radius: 4px; background: var(--accent); transform-origin: 50% 100%; transform: rotate(var(--angle, 0deg)); }
-.angle-dial:active { transform: none; }
-#applyFeature { width: 100%; margin-top: 10px; }
-#selectionStatus { font-size: 12px; color: var(--dim); padding-top: 2px; min-height: 16px; letter-spacing: .02em; }
-#selectionStatus.on { color: var(--accent, #5b8cff); font-weight: 600; }
-.feature-row{display:flex;align-items:center;gap:8px;padding:5px;border-radius:6px}.feature-row label{flex:1}.feature-row button{font-size:12px;padding:5px 8px}.feature-row.editing{background:#234b55;outline:1px solid #52f1c0}#maskControls{display:flex;flex-wrap:wrap;gap:8px}#maskControls[hidden]{display:none}#maskControls p,#maskControls label{width:100%}#maskControls p{font-size:12px}#maskControls input{width:100%}
-#overlay.mask-editing { cursor: crosshair; }
-#maskControls { padding: 12px; background: #122c2c; border: 1px solid #52f1c0; border-radius: 8px; }
-.mask-tool-title { display: block; width: 100%; color: #83ffdb; font-size: 14px; }
+/* Retouch theme tokens. */
+:root {
+  --mask-editing-bg: #234b55;
+  --mask-panel-bg: #122c2c;
+  --mask-accent: #52f1c0;
+  --mask-title: #83ffdb;
+}
 
-#overlay { cursor: none; }
+/* Portrait tool panels and feature selection. */
+#brushPanel,
+#featurePanel {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.feature-list {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.feature-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.feature-list input {
+  accent-color: var(--accent);
+}
+
+/* Feature angle controls. */
+.angle-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.angle-controls input {
+  width: 54px;
+  padding: 4px;
+  color: var(--text);
+  background: var(--control-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  text-align: center;
+  font: inherit;
+}
+
+.angle-dial {
+  position: relative;
+  width: 76px;
+  height: 76px;
+  padding: 0;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  touch-action: none;
+}
+
+.angle-dial::after {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  left: 50%;
+  top: 50%;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+}
+
+.angle-hand {
+  position: absolute;
+  left: calc(50% - 2px);
+  bottom: 50%;
+  width: 4px;
+  height: 28px;
+  border-radius: 4px;
+  background: var(--accent);
+  transform-origin: 50% 100%;
+  transform: rotate(var(--angle, 0deg));
+}
+
+.angle-dial:active {
+  transform: none;
+}
+
+#applyFeature {
+  width: 100%;
+  margin-top: 10px;
+}
+
+#selectionStatus {
+  font-size: 12px;
+  color: var(--dim);
+  padding-top: 2px;
+  min-height: 16px;
+  letter-spacing: .02em;
+}
+
+#selectionStatus.on {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Feature rows and mask editing. */
+.feature-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px;
+  border-radius: var(--radius-small);
+}
+
+.feature-row label {
+  flex: 1;
+}
+
+.feature-row button {
+  font-size: 12px;
+  padding: 5px 8px;
+}
+
+.feature-row.editing {
+  background: var(--mask-editing-bg);
+  outline: 1px solid var(--mask-accent);
+}
+
+#maskControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+  background: var(--mask-panel-bg);
+  border: 1px solid var(--mask-accent);
+  border-radius: var(--radius-control);
+}
+
+#maskControls p,
+#maskControls label {
+  width: 100%;
+}
+
+#maskControls p {
+  font-size: 12px;
+}
+
+#maskControls input {
+  width: 100%;
+}
+
+.mask-tool-title {
+  display: block;
+  width: 100%;
+  color: var(--mask-title);
+  font-size: 14px;
+}
+
+/* The brush draws its own cursor; mask editing uses the native crosshair. */
+#overlay {
+  cursor: none;
+}
+
+#overlay.mask-editing {
+  cursor: crosshair;
+}
