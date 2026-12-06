@@ -1352,3 +1352,50 @@ test("webcam PNG capture exports the displayed frame without releasing the camer
   assert.equal(app.$("webcamCapture").disabled, true);
   assert.equal(app.services.webcam.captureImage(), null);
 });
+
+test("switching modules during camera permission startup preserves the request and opens the selected module", async () => {
+  let release, acquisitions = 0, stops = 0, initialized = 0, resumed = 0;
+  const app = boot(null, "photo-distortion-editor.html", { globals: {
+    navigator: { mediaDevices: { getUserMedia() {
+      acquisitions++;
+      return new Promise(resolve => { release = resolve; });
+    } } }
+  } });
+  const session = app.services.webcam.session;
+  const target = { id: "beauty", state: {}, services: app.services, filter: { startingStatus: "Ready" },
+    initialize() { initialized++; }, render() {}, resume() { resumed++; }, refresh() {}, status() {} };
+  session.clients.set("beauty", target);
+  const starting = app.services.webcam.start();
+  assert.equal(session.pending, true);
+  assert.equal(await session.switchTo("beauty"), true);
+  assert.equal(session.active, target);
+  assert.equal(initialized, 0);
+  release({ getTracks: () => [{ stop() { stops++; }, addEventListener() {} }] });
+  await starting;
+  assert.equal(initialized, 1);
+  assert.equal(resumed, 1);
+  assert.equal(acquisitions, 1);
+  assert.equal(stops, 0);
+  assert.equal(session.pending, false);
+  app.services.webcam.stop();
+  assert.equal(stops, 1);
+});
+
+test("failed live panel initialization restores the visible interactive editor and keeps its stream", async () => {
+  const app = boot();
+  const session = app.services.webcam.session;
+  const previous = session.clients.get("retouch");
+  session.active = previous;
+  session.stream = { getTracks: () => [] };
+  previous.resume = () => {};
+  const cachedFrame = { hidden: true };
+  session.frames.set("beauty", cachedFrame);
+  session.clients.set("beauty", { id: "beauty", state: {},
+    initialize() { throw Error("Synthetic initialization failure"); }, refresh() {} });
+  assert.equal(await session.switchTo("beauty"), false);
+  assert.equal(session.active, previous);
+  assert.equal(app.context.document.body.inert, false);
+  assert.equal(cachedFrame.hidden, true);
+  assert.ok(session.stream);
+  assert.equal(session.switching, false);
+});

@@ -35,7 +35,7 @@ if (window.parent === window) {
   }}});
   Object.defineProperties(HTMLVideoElement.prototype, {
     videoWidth: {get: () => 64}, videoHeight: {get: () => 48}, readyState: {get: () => 2},
-    srcObject: {set() {}, get() {return null;}}, play: {value: async function() {}}, pause: {value() {}}
+    srcObject: {set() {}, get() {return null;}}, play: {value: async function() {}, writable: true}, pause: {value() {}}
   });
   const originalDraw = CanvasRenderingContext2D.prototype.drawImage;
   CanvasRenderingContext2D.prototype.drawImage = function(source, ...args) {
@@ -55,9 +55,27 @@ if (window.parent === window) (async () => {
     let landmarks = Array.from({length: 478}, () => ({x: .5, y: .5}));
     landmarks[33] = {x: .3, y: .4}; landmarks[263] = {x: .7, y: .4};
     app.services["face-detector"].find = async () => landmarks;
-    await app.services.webcam.start();
+    const session = app.services.webcam.session;
+    const startup = new URL(window.location.href).searchParams.get("startup");
+    let releaseStartup;
+    if (startup === "permission") {
+      const acquire = navigator.mediaDevices.getUserMedia;
+      navigator.mediaDevices.getUserMedia = () => new Promise(resolve => {
+        releaseStartup = async () => resolve(await acquire());
+      });
+    } else if (startup === "playback") {
+      HTMLVideoElement.prototype.play = () => new Promise(resolve => { releaseStartup = resolve; });
+    }
+    const starting = app.services.webcam.start();
+    if (startup === "permission" || startup === "playback") {
+      for (let count = 0; count < 10 && !releaseStartup; count++) await Promise.resolve();
+      await clickModule(app.module.id === "retouch" ? "beauty" : "retouch");
+      if (!session.pending) throw Error("Camera startup was lost while changing modules");
+      await releaseStartup();
+    }
+    await starting;
     if (!app.services.webcam.isActive()) throw Error(app.state.lastStatus);
-    const session = app.services.webcam.session, original = session.stream;
+    const original = session.stream;
     // A previous static-image handoff must not restore a PSD inside live panels.
     const priorSessionURL = new URL(window.location.href);
     priorSessionURL.searchParams.set("session", "previous-image-session");
@@ -68,19 +86,35 @@ if (window.parent === window) (async () => {
       const ownerDocument = panel ? panel.contentDocument : document;
       const link = [...ownerDocument.querySelectorAll("#moduleNav a")].find(link => new URL(link.href).searchParams.get("module") === target);
       if (!link) throw Error("Missing module link: " + target);
-      link.click();
-      for (let count = 0; count < 100; count++) {
+      const bounds = link.getBoundingClientRect();
+      let x = bounds.left + bounds.width / 2, y = bounds.top + bounds.height / 2;
+      let parentFrame = ownerDocument.defaultView.frameElement;
+      while (parentFrame) {
+        const offset = parentFrame.getBoundingClientRect();
+        x += offset.left; y += offset.top;
+        parentFrame = parentFrame.ownerDocument.defaultView.frameElement;
+      }
+      const clickId = (window.webcamClickSequence || 0) + 1;
+      window.webcamClickSequence = clickId;
+      window.webcamTestClick(JSON.stringify({x, y, id: clickId}));
+      for (let count = 0; count < 400; count++) {
         await new Promise(resolve => setTimeout(resolve, 20));
-        if (!session.switching) break;
+        if (window.webcamLastClick === clickId && !session.switching) break;
       }
       if (session.active.id !== target) throw Error("Module link failed: " + app.state.lastStatus);
     }
-    if (app.module.id !== "retouch") await clickModule("retouch");
+    if (session.active.id !== "retouch") await clickModule("retouch");
     const retouch = session.clients.get("retouch");
     retouch.services.history.pushHistory();
     retouch.state.dispX[24 * 64 + 32] = 3;
     await clickModule("beauty");
     const beauty = session.clients.get("beauty");
+    const beautyPanel = session.frames.get("beauty");
+    const beautyDocument = beautyPanel?.contentDocument || document;
+    const visibleBeauty = !beautyDocument.querySelector(".editor-layout").inert
+      && !!beautyDocument.getElementById("beautyNatural")
+      && beautyDocument.querySelector('#moduleNav a[aria-current="page"]').textContent === "Beauty"
+      && (!beautyPanel || (!beautyPanel.hidden && beautyPanel.getBoundingClientRect().width > 0));
     beauty.state.beautyAuto.settings.brightness = .25;
     const composite = beauty.services.webcam.applyRetouch(retouch.state.srcData);
     const compositeChanged = composite.data.some((value, i) => value !== retouch.state.srcData.data[i]);
@@ -106,7 +140,7 @@ if (window.parent === window) (async () => {
     retouch.services.webcam.stop();
     const frozen = retouch.state.cameraTracking === null && !retouch.services.webcam.isActive();
     document.body.dataset.webcamResult = JSON.stringify({sameStream, retained, noStops, detectorShared,
-      compositeChanged, layersSaved, captureMatches, cameraAtTop, undone, redone, frozen, acquisitions: webcamAcquisitions, stops: webcamStops});
+      compositeChanged, layersSaved, captureMatches, cameraAtTop, visibleBeauty, undone, redone, frozen, acquisitions: webcamAcquisitions, stops: webcamStops});
   } catch (error) { document.body.dataset.webcamResult = JSON.stringify({error: error.stack}); }
 })();
 </script>`;
@@ -150,9 +184,19 @@ test("live modules share one stream and detector, retain layers and history, and
     ws = new WebSocket(endpoint);
     await new Promise((resolve, reject) => { ws.addEventListener("open", resolve, {once: true}); ws.addEventListener("error", reject, {once: true}); });
     let sequence = 0;
+    const testClicks = [];
     const pending = new Map();
     ws.addEventListener("message", ({data}) => {
       const message = JSON.parse(data);
+      if (message.method === "Runtime.bindingCalled" && message.params.name === "webcamTestClick") {
+        const click = JSON.parse(message.params.payload), sid = message.sessionId;
+        testClicks.push((async () => {
+          await call("Input.dispatchMouseEvent", {type: "mouseMoved", x: click.x, y: click.y}, sid);
+          await call("Input.dispatchMouseEvent", {type: "mousePressed", x: click.x, y: click.y, button: "left", buttons: 1, clickCount: 1}, sid);
+          await call("Input.dispatchMouseEvent", {type: "mouseReleased", x: click.x, y: click.y, button: "left", buttons: 0, clickCount: 1}, sid);
+          await call("Runtime.evaluate", {expression: "window.webcamLastClick=" + click.id}, sid);
+        })());
+      }
       if (!message.id) return;
       const item = pending.get(message.id); pending.delete(message.id);
       message.error ? item.reject(Error(message.error.message)) : item.resolve(message.result);
@@ -167,12 +211,14 @@ test("live modules share one stream and detector, retain layers and history, and
       .replace("<head>", '<head><base href="' + base + '">')
       .replace('<script src="photo-distortion-editor.js"></script>', injection + '<script src="photo-distortion-editor.js"></script>' + check);
     fs.writeFileSync(fixture, fileHTML);
-    for (const transport of ["file", "http"]) for (const initial of ["retouch", "beauty"]) {
+    for (const transport of ["file", "http"]) for (const initial of ["retouch", "beauty"]) for (const startup of ["ready", "permission", "playback"]) {
       const {targetId} = await call("Target.createTarget", {url: "about:blank"});
       const {sessionId} = await call("Target.attachToTarget", {targetId, flatten: true});
       await call("Page.enable", {}, sessionId);
+      await call("Runtime.enable", {}, sessionId);
+      await call("Runtime.addBinding", {name: "webcamTestClick"}, sessionId);
       const url = transport === "file" ? pathToFileURL(fixture).href + "?module=" + initial : "http://127.0.0.1:" + port + "/__webcam_test?module=" + initial;
-      await call("Page.navigate", {url}, sessionId);
+      await call("Page.navigate", {url: url + "&startup=" + startup}, sessionId);
       let result;
       for (let attempt = 0; attempt < 150; attempt++) {
         await new Promise(resolve => setTimeout(resolve, 100));
@@ -181,13 +227,14 @@ test("live modules share one stream and detector, retain layers and history, and
       }
       assert.ok(result, "Browser check timed out starting in " + initial);
       assert.equal(result.error, undefined, result.error);
-      for (const key of ["sameStream", "retained", "noStops", "detectorShared", "compositeChanged", "layersSaved", "captureMatches", "cameraAtTop", "undone", "redone", "frozen"]) {
+      for (const key of ["sameStream", "retained", "noStops", "detectorShared", "compositeChanged", "layersSaved", "captureMatches", "cameraAtTop", "visibleBeauty", "undone", "redone", "frozen"]) {
         assert.equal(result[key], true, initial + ": " + key);
       }
       assert.equal(result.acquisitions, 1);
       assert.equal(result.stops, 1);
       await call("Target.closeTarget", {targetId});
     }
+    await Promise.all(testClicks);
     await call("Browser.close");
   } finally {
     ws?.close();

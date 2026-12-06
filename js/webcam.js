@@ -32,7 +32,7 @@ window.ImageEditor.register("webcam", ({ state, dom, services, module }) => {
       services.overlay.drawBrush();
       filter.afterFrame?.();
     },
-    resume() { void frame(session.generation); }
+    resume() { return frame(session.generation); }
   };
   session.clients.set(module.id, client);
   session.ownerModule ||= module.id;
@@ -41,6 +41,7 @@ window.ImageEditor.register("webcam", ({ state, dom, services, module }) => {
   function stop(message = "Camera stopped — the last frame is ready to edit or export.") {
     const wasRunning = session.pending || !!session.stream;
     session.generation++;
+    session.requestGeneration++;
     clearTimeout(session.timer);
     session.timer = null;
     session.pending = false;
@@ -85,34 +86,35 @@ window.ImageEditor.register("webcam", ({ state, dom, services, module }) => {
     if (!navigator.mediaDevices?.getUserMedia) {
       services.ui.setStatus("Camera unavailable — open this editor on localhost or HTTPS in a browser with camera support."); return;
     }
-    const token = ++session.generation;
+    ++session.generation;
+    const request = ++session.requestGeneration;
     session.pending = true; session.active = client;
     session.refresh();
     services.ui.setStatus("Starting camera… Allow camera access when your browser asks.");
     let acquired;
     try {
       acquired = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } } });
-      if (token !== session.generation) { acquired.getTracks().forEach(track => track.stop()); return; }
+      if (request !== session.requestGeneration) { acquired.getTracks().forEach(track => track.stop()); return; }
       session.stream = acquired; video.srcObject = acquired;
       await video.play();
-      if (token !== session.generation) { acquired.getTracks().forEach(track => track.stop()); return; }
+      if (request !== session.requestGeneration) { acquired.getTracks().forEach(track => track.stop()); return; }
       if (!video.videoWidth || !video.videoHeight) throw Error("The camera did not provide a video frame.");
       const scale = Math.min(1, 480 / Math.max(video.videoWidth, video.videoHeight));
       canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
       canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       session.run++;
-      client.initialize();
+      session.active.initialize();
       session.pending = false;
       for (const track of acquired.getTracks()) track.addEventListener("ended", () => {
         if (session.stream === acquired) stop("Camera disconnected — the last frame has been kept.");
       });
       session.refresh();
-      services.ui.setStatus(filter.startingStatus);
-      await frame(token);
+      session.active.status(session.active.filter.startingStatus);
+      await session.active.resume();
     } catch (error) {
       acquired?.getTracks().forEach(track => track.stop());
-      if (token === session.generation) stop(error.name === "NotAllowedError"
+      if (request === session.requestGeneration) stop(error.name === "NotAllowedError"
         ? "Camera permission was denied. Allow camera access in your browser and retry."
         : error.name === "NotFoundError" ? "No camera was found. Connect a camera and retry." : "Could not start camera: " + error.message);
     }

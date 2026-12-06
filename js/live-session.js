@@ -8,15 +8,20 @@ window.getEditorLiveSession = function () {
   if (window.editorLiveSession) return window.editorLiveSession;
   const session = {
     video: document.createElement("video"), canvas: document.createElement("canvas"),
-    stream: null, pending: false, generation: 0, run: 0, timer: null, active: null,
+    stream: null, pending: false, generation: 0, requestGeneration: 0, run: 0, timer: null, active: null,
     clients: new Map(), frames: new Map(), owner: window, ownerModule: null, switching: false,
     // srcdoc inherits the owner's origin, including when opened as a local file.
     // Capture once, before any live panels are added, to avoid nesting panels.
     template: document.documentElement.outerHTML,
     refresh() { for (const client of this.clients.values()) client.refresh(); },
     current(client) { return !!client && this.clients.get(client.id) === client && client.run === this.run; },
+    show(client) {
+      const layout = document.querySelector(".editor-layout");
+      if (layout) layout.inert = client.id !== this.ownerModule;
+      for (const [id, frame] of this.frames) frame.hidden = id !== client.id;
+    },
     async switchTo(target) {
-      if (this.switching || !this.stream || target === this.active?.id) return false;
+      if (this.switching || (!this.stream && !this.pending) || target === this.active?.id) return false;
       if (!window.ImageEditor.listModules().some(item => item.id === target)) return false;
       this.switching = true;
       this.active.status("Switching live module — camera stays on…");
@@ -26,10 +31,12 @@ window.getEditorLiveSession = function () {
       previous.state.dragging = false;
       previous.state.cloneStroke = null;
       previous.state.peekDown = false;
+      let createdFrame = null;
       try {
         let next = this.clients.get(target);
         if (!next) {
           const frame = document.createElement("iframe");
+          createdFrame = frame;
           frame.className = "live-module-panel";
           frame.hidden = true;
           frame.title = window.ImageEditor.listModules().find(item => item.id === target).title + " editor";
@@ -50,20 +57,27 @@ window.getEditorLiveSession = function () {
           document.body.append(frame);
           next = await loaded;
         }
-        next.initialize();
         this.active = next;
-        const layout = document.querySelector(".editor-layout");
-        if (layout) layout.inert = target !== this.ownerModule;
-        for (const [id, frame] of this.frames) frame.hidden = id !== target;
-        next.render();
-        next.resume();
+        // Fit and render only after the panel has a real, visible viewport.
+        this.show(next);
+        if (!this.pending) {
+          next.initialize();
+          next.render();
+          next.resume();
+        } else {
+          next.status("Starting camera… You can allow access in this module.");
+        }
         this.refresh();
         return true;
       } catch (error) {
-        this.frames.get(target)?.remove();
-        this.frames.delete(target);
+        if (createdFrame) {
+          createdFrame.remove();
+          this.frames.delete(target);
+          this.clients.delete(target);
+        }
         this.active = previous;
-        previous.resume();
+        this.show(previous);
+        if (!this.pending) previous.resume();
         previous.status("Could not switch live modules: " + error.message);
         return false;
       } finally { this.switching = false; }
@@ -73,6 +87,7 @@ window.getEditorLiveSession = function () {
   session.video.playsInline = true;
   window.addEventListener("pagehide", () => {
     session.generation++;
+    session.requestGeneration++;
     clearTimeout(session.timer);
     session.stream?.getTracks().forEach(track => track.stop());
     session.stream = null;
