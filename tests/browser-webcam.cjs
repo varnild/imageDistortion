@@ -10,7 +10,7 @@ const { pathToFileURL } = require("node:url");
 const { spawn } = require("node:child_process");
 const root = path.resolve(__dirname, "..");
 const chromePath = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const injection = `<script>
+const injection = `<script nonce="webcam-fixture">
 const webcamTestApi = window.ImageEditor;
 window.ImageEditor = {...webcamTestApi, start(options) {
   window.webcamTestApp = webcamTestApi.start(options); return window.webcamTestApp;
@@ -48,7 +48,7 @@ if (window.parent === window) {
   };
 }
 </script>`;
-const check = `<script>
+const check = `<script nonce="webcam-fixture">
 if (window.parent === window) (async () => {
   try {
     const app = window.webcamTestApp;
@@ -89,6 +89,9 @@ if (window.parent === window) (async () => {
       && project.beauty.automatic.settings.brightness === .25;
     const captureDocument = session.frames.get(session.active.id)?.contentDocument || document;
     const expectedCapture = captureDocument.getElementById("view").toDataURL("image/png");
+    beauty.services.export.downloadCanvas = (canvas, prefix) => {
+      webcamDownloads.push({name: prefix + "-fixture.png", url: canvas.toDataURL("image/png")});
+    };
     captureDocument.getElementById("webcamCapture").click();
     const captureMatches = webcamDownloads.length === 1 && webcamDownloads[0].url === expectedCapture
       && /^webcam-.*[.]png$/.test(webcamDownloads[0].name) && session.stream === original && webcamStops === 0;
@@ -113,7 +116,7 @@ function serve(request, response) {
   if (url.pathname === "/__webcam_test") {
     const html = fs.readFileSync(path.join(root, "photo-distortion-editor.html"), "utf8")
       .replace('<script src="photo-distortion-editor.js"></script>', injection + '<script src="photo-distortion-editor.js"></script>' + check);
-    response.writeHead(200, {"Content-Type": "text/html"}); response.end(html); return;
+    response.writeHead(200, {"Content-Type": "text/html", "Content-Security-Policy": "default-src 'self'; script-src 'self' 'nonce-webcam-fixture' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://storage.googleapis.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'self'"}); response.end(html); return;
   }
   const filename = path.resolve(root, "." + decodeURIComponent(url.pathname));
   if (!filename.startsWith(root + path.sep) || !fs.existsSync(filename) || !fs.statSync(filename).isFile()) {

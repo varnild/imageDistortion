@@ -13,7 +13,6 @@ window.getEditorLiveSession = function () {
     // srcdoc inherits the owner's origin, including when opened as a local file.
     // Capture once, before any live panels are added, to avoid nesting panels.
     template: document.documentElement.outerHTML,
-    baseURL: document.baseURI,
     refresh() { for (const client of this.clients.values()) client.refresh(); },
     current(client) { return !!client && this.clients.get(client.id) === client && client.run === this.run; },
     async switchTo(target) {
@@ -44,11 +43,10 @@ window.getEditorLiveSession = function () {
             }, { once: true });
             frame.addEventListener("error", () => { clearTimeout(timeout); reject(Error("The selected module could not load.")); }, { once: true });
           });
-          const base = document.createElement("base");
-          base.href = this.baseURL;
-          frame.srcdoc = this.template.replace(/<head([^>]*)>/i, (_, attributes) =>
-            "<head" + attributes + ">" + base.outerHTML +
-            "<script>window.editorLiveModule=" + JSON.stringify(target) + ";<" + "/script>");
+          // srcdoc inherits the parent's base URL; keep the panel free of
+          // inline scripts and base elements for the hosted CSP.
+          frame.dataset.editorModule = target;
+          frame.srcdoc = this.template;
           document.body.append(frame);
           next = await loaded;
         }
