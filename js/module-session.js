@@ -83,8 +83,7 @@ window.ImageEditor.register("module-session", ({state,dom,services,module})=>{
   function refreshNav() {
     const nav=dom.$("moduleNav");if(!nav) return;
     nav.replaceChildren();
-    for(const [index,definition] of window.ImageEditor.listModules().entries()) {
-      if(index) nav.append(document.createTextNode(" · "));
+    for(const definition of window.ImageEditor.listModules()) {
       const link=document.createElement("a"),next=new URL(location.href);next.searchParams.set("module",definition.id);
       link.title=services.ui.tr("Switch modules and bake current edits into the image");
       link.href=next.href;link.textContent=services.ui.tr(definition.title);

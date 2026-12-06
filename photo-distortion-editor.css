@@ -1,6 +1,9 @@
 :root {
   --bg: #0f1115; --panel: #161a22; --line: #262c38;
   --text: #e8ebf2; --dim: #8b93a7; --accent: #5b8cff;
+  --control-bg: #20242e; --control-selected: #3563cc; --control-selected-text: #fff;
+  --control-focus: #dbe7ff; --control-hover-border: #a6c2ff;
+  --control-hover: #2b3240; --control-selected-hover: #3c6bd2;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -36,7 +39,7 @@ body {
 .sidebar { width: clamp(220px, 25vw, 320px); flex: 0 0 auto; overflow-y: auto; overscroll-behavior: contain; padding: 16px; background: var(--panel); border-right: 1px solid var(--line); }
 .sidebar-title { padding: 1px 0 14px; font-size: 15px; font-weight: 650; letter-spacing: .3px; }
 .language-control { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 14px; color: var(--dim); font-size: 12px; }
-:focus-visible { outline: 2px solid #a6c2ff; outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--control-focus); outline-offset: 3px; }
 .control-section { padding: 13px 0; border-top: 1px solid var(--line); }
 .control-section h2 { margin: 0 0 10px; color: var(--dim); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .button-stack { display: grid; gap: 7px; }
@@ -45,18 +48,38 @@ body {
 .field-label, .field-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .val { color: var(--text); min-width: 34px; font-variant-numeric: tabular-nums; }
 input[type=range] { width: 100%; accent-color: var(--accent); cursor: pointer; }
-select, button {
-  background: #20242e; color: var(--text); border: 1px solid var(--line);
+select, button, .seg > a {
+  background: var(--control-bg); color: var(--text); border: 1px solid var(--line);
   border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer;
 }
-button:hover, select:hover { border-color: var(--accent); }
+select:hover { border-color: var(--accent); }
 button:active { transform: translateY(1px); }
-button.primary { background: var(--accent); border-color: transparent; color: #fff; }
+button.primary, button.on, .seg > a[aria-current="page"] {
+  background: var(--control-selected); color: var(--control-selected-text);
+}
+/* Hover borders do not change the control's dimensions. */
+button:not(:disabled):hover, .seg > a:hover { background-color: var(--control-hover); }
+button:not(:where(.seg > button)):not(:disabled):hover { box-shadow: inset 0 0 0 1px var(--control-hover-border); }
+button:is(.primary, .on):not(:disabled):hover, .seg > a[aria-current="page"]:hover {
+  background-color: var(--control-selected-hover);
+}
 .button-stack button, .action-grid button { width: 100%; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.seg button { flex: 1; border: none; border-radius: 0; padding: 6px 8px; color: var(--dim); }
-.seg button + button { border-left: 1px solid var(--line); }
-.seg button.on { background: var(--accent); color: #fff; }
+.seg > :is(button, a) {
+  flex: 1 1 0; min-inline-size: min-content;
+  border: 1px solid transparent; border-radius: 0; padding: 5px 2px; text-align: center;
+}
+.seg > a { min-inline-size: 0; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg > a[aria-current="page"] { font-weight: 650; }
+.sidebar .seg > button { padding-inline: 0; font-size: 12px; }
+.seg > :is(button, a) + :is(button, a) { border-inline-start-color: var(--line); }
+.seg > :is(button, a):first-child { border-start-start-radius: 7px; border-end-start-radius: 7px; }
+.seg > :is(button, a):last-child { border-start-end-radius: 7px; border-end-end-radius: 7px; }
+.seg > :is(button, a):not(:disabled):hover { border-color: var(--control-hover-border); }
+.seg > :is(button, a):focus-visible { outline-offset: -3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .seg > :is(button, a) { transition: background-color .15s, color .15s, border-color .15s; }
+}
 .action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 .action-grid .primary { grid-column: 1 / -1; }
 .feature-help { color: var(--dim); font-size: 12px; margin: 0 0 10px; }
@@ -105,4 +128,4 @@ footer kbd {
 #viewportContent { position: relative; flex: none; display: none; }
 #viewportContent #frame { position: absolute; margin: 0; }
 
-nav[aria-label="Editor modules"] a[aria-current="page"] { font-weight: 700; color: var(--text); text-decoration: none; }
+.module-nav { margin: 0 0 14px; }
