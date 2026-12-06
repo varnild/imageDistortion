@@ -11,6 +11,15 @@
 <main class="editor-layout">
   <aside class="sidebar" aria-label="Editor controls">
     <div class="sidebar-title">Image Editor</div>
+    <section class="control-section" aria-labelledby="webcamTitle">
+      <h2 id="webcamTitle">Live webcam</h2>
+      <div class="button-stack">
+        <button id="webcamStart" type="button" class="primary">Start camera</button>
+        <button id="webcamCapture" type="button" disabled>Export webcam image</button>
+        <button id="webcamStop" type="button" disabled>Stop camera / freeze frame</button>
+      </div>
+      <p id="webcamHelp" class="feature-help"></p>
+    </section>
     <nav id="moduleNav" class="seg module-nav" aria-label="Editor modules"></nav>
     <div class="sidebar-actions">
       <button id="btnUpload" title="Open an image or PSD">Open</button>
@@ -22,6 +31,8 @@
       <h2 id="history-controls">History</h2>
       <div class="history-actions"><button id="btnUndo">↩︎ Undo</button><button id="btnRedo">↪︎ Redo</button><button id="btnReset">Reset</button></div>
     </section>
+
+
 
     <div id="moduleTools"></div>
     <input type="file" id="fileInput" accept="image/*,.psd" hidden />
@@ -73,6 +84,8 @@
 
 <script src="js/vendor/ag-psd-34.2.3.js"></script>
 <script src="js/core.js"></script>
+<script src="js/face-tracking.js"></script>
+<script src="js/face-detector.js"></script>
 <script src="js/file-safety.js"></script>
 <script src="js/mask-model.js"></script>
 <script src="js/module-session.js"></script>
@@ -81,8 +94,10 @@
 <script src="js/modules/beauty/effects.js"></script>
 <script src="js/modules/beauty/detector.js"></script>
 <script src="js/modules/beauty/module.js"></script>
+<script src="js/modules/beauty/webcam.js"></script>
 <script src="js/modules/retouch/demo.js"></script>
 <script src="js/modules/retouch/module.js"></script>
+<script src="js/modules/retouch/webcam.js"></script>
 <script src="js/modules/retouch/ui.js"></script>
 <script src="js/modules/retouch/controls.js"></script>
 <script src="js/modules/retouch/history.js"></script>
@@ -97,6 +112,8 @@
 <script src="js/viewport.js"></script>
 <script src="js/history.js"></script>
 <script src="js/image-input.js"></script>
+<script src="js/live-session.js"></script>
+<script src="js/webcam.js"></script>
 <script src="js/modules/retouch/feature-controls.js"></script>
 <script src="js/controls.js"></script>
 <script src="js/modules/retouch/interaction.js"></script>

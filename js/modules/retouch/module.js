@@ -2,11 +2,12 @@
 window.ImageEditor.registerModule({
   id: "retouch",
   title: "Retouch", order: 10,
-  components: ["ui", "geometry", "workspace", "brushes", "features", "masks", "overlay", "viewport", "history", "image-input", "feature-controls", "controls", "interaction", "export", "project"],
+  components: ["face-detector", "ui", "geometry", "workspace", "brushes", "features", "masks", "overlay", "viewport", "history", "image-input", "feature-controls", "controls", "interaction", "export", "project", "webcam-filter", "webcam"],
   help: "D: Distort · S: Clone stamp · Shift-click: select features · Space-drag: pan · P: original · Cmd/Ctrl-Z: undo",
 
   createState() {
     return {
+      cameraTracking: null,
       dispX: null, dispY: null, tone: null, hoverFeature: -1, selectedFeatures: new Set(),
       tool: "distort",
       clone: null,
@@ -26,6 +27,9 @@ window.ImageEditor.registerModule({
   },
   mount({ $ }) {
     $("moduleTools").innerHTML = `
+    <section class="control-section"><label class="field" for="retouchCameraMode">Webcam edits
+      <select id="retouchCameraMode"><option value="face">Follow face</option><option value="fixed">Fixed layer</option></select></label>
+      <p class="feature-help">Follow face moves edits with your head. Fixed layer keeps them at canvas positions. Freeze the camera to edit face masks.</p></section>
     <section class="control-section" aria-label="Face detection">
       <div class="button-stack">
         <button id="btnDetectEyes" title="Detect eyes, eyebrows, nose and mouth (requires network on first use)">👁 Detect face</button>
@@ -70,9 +74,14 @@ window.ImageEditor.registerModule({
     $("moduleStatus").innerHTML = '<div id="selectionStatus">No feature selected</div>';
     $("moduleExports").innerHTML = "";
   },
-  ready({ module }) { module.create("renderer"); module.create("demo"); },
+  ready({ module, dom: { $ } }) {
+    module.create("renderer");
+    module.create("demo");
+    $("webcamHelp").textContent = "Paint live distortions, density, or clone stamps. Choose Follow face or Fixed layer. The camera stays on when switching modules.";
+  },
   information: ({ state }) => [["Face features", String(state.features.length)]],
   resetImage({ state, services }) {
+    state.cameraTracking = null;
     services.masks?.cancel();
     state.beautyStrokes=[];state.beautyAuto=null;
     state.faceMode = true; state.faceSelection = []; state.faceActive = -1;

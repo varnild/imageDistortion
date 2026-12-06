@@ -525,3 +525,14 @@ footer kbd {
     font-size: 13px;
   }
 }
+
+/* Cached live module panels share the camera owned by the top-level editor. */
+.live-module-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--bg);
+}

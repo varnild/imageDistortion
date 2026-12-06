@@ -4,6 +4,22 @@ A reusable browser-based image-editor shell, currently bundled with a Retouch mo
 
 The interface is available in **English and French**. No build step or application server is required.
 
+## Live webcam filters
+
+The webcam controls are at the top of both editor sidebars, above the module selector. Choose **Start camera** and allow camera access. **Export webcam image** saves the currently displayed filtered frame as a PNG while the camera keeps running; it also works on the last frozen frame.
+
+In `beauty-editor.html`, the natural Beauty preset is applied automatically; adjust the skin, eye, and smile sliders while the camera runs. A single face is detected again for every processed frame, and the filter clears its regions when no face is visible.
+
+In `photo-distortion-editor.html`, paint with Pull, Push, Swirl, Density, or Clone stamp while the webcam runs. Displacement, density, and cloned pixels persist across incoming frames, with undo and redo. **Follow face** (the default) anchors edits to the eye line and moves, scales, and rotates them with the detected face. The live effect disappears when no face is detected; painting resumes when a face returns. **Fixed layer** keeps edits at canvas positions. Switching between these modes preserves the current placement. Freeze the camera before detecting face features or editing masks.
+
+While the camera is live, module links switch between cached Retouch and Beauty panels without navigating away or requesting the camera again. Both modules share one camera and one detector. Their settings and histories remain available, and the live preview combines Retouch followed by Beauty. Cached module panels inherit the owning page’s origin, so this handoff also works when opening the HTML file directly. Closing or reloading the owning tab ends the live session.
+
+Use **Stop camera / freeze frame** to release the camera and keep the last frame for editing or PNG/PSD export. Opening another image or leaving the owning page also stops the camera. Live module switches keep it running. Spot refinement is available after stopping. This mode provides a live preview and still-frame export; it does not record video or create a virtual camera for other apps.
+
+Tracking uses a single face and a two-dimensional eye-line transform; it does not reconstruct depth or compensate for large profile turns, expressions, or a different person entering the frame. Clone stamps carry painted pixels with the face, rather than sampling a new texture on every video frame.
+
+Camera frames are processed locally, without microphone access. First use downloads the existing MediaPipe detector and face model. Camera access needs a supported browser and a secure context; serve the editor from `localhost` during development or use HTTPS. Preview frames are limited to 480 pixels on the longest edge, with frames processed sequentially to avoid overlapping work. Frame rate depends on the device and selected filters.
+
 ## Quick start
 
 1. Open **`photo-distortion-editor.html`** in a modern desktop browser.
@@ -181,6 +197,14 @@ Run component regression tests with Node.js:
 ```sh
 node --test tests/editor.test.cjs
 ```
+
+Run the webcam browser regression with Chrome installed (or set `CHROME_BIN` to a Chrome/Chromium executable):
+
+```sh
+node --test tests/browser-webcam.cjs
+```
+
+This test uses generated video frames and landmark fixtures. It clicks the module links in both directions for local HTML files and localhost, and checks one camera acquisition, shared detection, combined effects, retained history, exact displayed-frame PNG capture, top-of-sidebar camera placement, and camera cleanup. It does not access a physical camera or download a face model.
 
 Open `tests/browser-masks.html` in Chrome, directly or through the local server, for Canvas and interaction checks. Results appear at the bottom of the page. The harness uses generated images and deterministic feature fixtures to test Boolean coverage, mask editing, history, zoom, pan, project files, PSD exchange, and both interface languages. It does not exercise the network-dependent face detector or launch Photoshop.
 

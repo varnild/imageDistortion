@@ -14,7 +14,9 @@ window.ImageEditor.registerModuleComponent("retouch", "overlay", ({ state, dom, 
 
     // The guide sits beyond the eye hit area, where a drag can start.
     if (state.tool === "clone" && state.cloneSource) {
-      const source = state.cloneOffset && state.hoverX >= 0 ? {x:state.hoverX+state.cloneOffset.x,y:state.hoverY+state.cloneOffset.y} : state.cloneSource;
+      const hover = services.webcam?.toReference({ x: state.hoverX, y: state.hoverY });
+      const stored = state.cloneOffset && state.hoverX >= 0 ? {x:(hover?.x ?? state.hoverX)+state.cloneOffset.x,y:(hover?.y ?? state.hoverY)+state.cloneOffset.y} : state.cloneSource;
+      const source = services.webcam?.toDisplay(stored) || stored;
       bctx.beginPath(); bctx.moveTo(source.x-8*k,source.y); bctx.lineTo(source.x+8*k,source.y);
       bctx.moveTo(source.x,source.y-8*k); bctx.lineTo(source.x,source.y+8*k);
       bctx.strokeStyle="#ffd166"; bctx.lineWidth=Math.max(1,k); bctx.stroke();

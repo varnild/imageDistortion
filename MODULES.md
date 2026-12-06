@@ -70,6 +70,16 @@ The returned context is `{ state, dom, services, module }`. `services` contains 
 
 `window.PortraitEditor` remains a namespace alias. New callers should use `ImageEditor.start({ module: ... })`.
 
+## Optional live webcam adapter
+
+The bundled Retouch and Beauty manifests initialize `webcam-filter` followed by the shared `webcam` service, after workspace, controls, and image input. `js/webcam.js` owns permission requests, video playback, the sequential frame loop, frame capture, cancellation, and track cleanup. The shell's `webcamStart`, `webcamCapture`, `webcamStop`, and `webcamHelp` elements provide the controls; modules set their help text in `ready`.
+
+A module's `webcam-filter` supplies `startingStatus`, `prepare()`, `update(source, isCurrent)`, and `refresh(active)`, with an optional `afterFrame()`. `prepare` initializes effects after the first frame becomes the original. `update` returns a status string and can await face detection; it must call `isCurrent()` before applying asynchronous results. The shared detector supplies landmarks as the third `update` argument. An optional `needsFace()` enables detection, `base(image)` composes earlier module effects, and `stop()` bakes temporary tracking state. The shared loop then replaces `srcData` and renders with the current module's workspace. `refresh` updates module-specific control availability without calling itself or the shell's UI refresh.
+
+`js/live-session.js` owns the stream, source canvas, shared detector, and cached same-origin module panels. Live module links activate a cached panel, initializing it on first use; the owner page remains loaded. Panels use `srcdoc` with an explicit asset base and module ID so they inherit the owner’s origin even for directly opened local HTML files. Only the active panel processes frames. Each initialized adapter receives the same landmarks, and effects from both modules are composed in Retouch → Beauty order. Static image module switches continue using the PSD handoff.
+
+Beauty refreshes its landmarks from the shared detector. Retouch's Follow face mode stores canonical fields relative to an initial eye-line pose. `js/face-tracking.js` projects scalar/clone fields and rotates/scales displacement vectors at render time, without repeatedly resampling the editable fields. Brush coordinates are mapped back to that reference. Fixed layer mode uses an identity transform. Stopping or changing modes bakes the current placement into fields and history snapshots; saved projects use projected fields. Retouch disables feature-mask detection during live capture. Calling `services.webcam.stop()` releases the stream and retains the current image and edits. The image input service stops live capture when replacing its source, including while permission is pending.
+
 ## Required module adapters
 
 | Component | Contract |

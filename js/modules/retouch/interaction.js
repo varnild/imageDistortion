@@ -16,6 +16,9 @@ window.ImageEditor.registerModuleComponent("retouch", "interaction", ({ state, d
   overlay.addEventListener("pointerdown", e => {
     if (!state.orig) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (state.cameraTracking?.mode === "face" && !state.cameraTracking.current) {
+      services.ui.setStatus("Move a face into view before painting a tracked edit."); return;
+    }
     stage.focus({ preventScroll: true });
     if (state.spaceDown) return;
     state.altDown = !!e.altKey;

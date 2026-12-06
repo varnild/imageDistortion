@@ -7,7 +7,8 @@ window.ImageEditor.registerModuleComponent("beauty", "project", ({state,dom,serv
   const codec=retouch.module.create("project");
   const renderer=retouch.module.create("renderer");
   function snapshot() {
-    let p=state.retouchProject ? structuredClone(state.retouchProject) : null;
+    const live = services.webcam?.liveRetouch();
+    let p = live ? live.services.project.snapshot() : state.retouchProject ? structuredClone(state.retouchProject) : null;
     if(!p) {
       const r=retouch.state;
       Object.assign(r,retouch.module.definition.createState(),{orig:state.orig,workW:state.workW,workH:state.workH,maxWorkDim:state.maxWorkDim});

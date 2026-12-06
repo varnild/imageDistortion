@@ -6,7 +6,7 @@ window.ImageEditor.registerModuleComponent("retouch", "brushes", ({ state, dom, 
   function applyDrag(x, y, dx, dy) {
     if (!state.selectedFeatures.size && state.mode === "density") {
       const distance = Math.hypot(dx, dy);
-      const r = Math.max(4, state.radius * state.workW / Math.max(1, view.getBoundingClientRect().width));
+      const r = Math.max(4, state.radius * (services.webcam?.radiusScale() || 1) * state.workW / Math.max(1, view.getBoundingClientRect().width));
       const steps = Math.max(1, Math.ceil(distance / Math.max(1, r * 0.2)));
       for (let i = 1; i <= steps; i++) paintTone(x - dx + dx * i / steps, y - dy + dy * i / steps, r);
       return;
@@ -41,7 +41,7 @@ window.ImageEditor.registerModuleComponent("retouch", "brushes", ({ state, dom, 
     if (state.maskSession) return;
     const W = state.workW, H = state.workH;
     const rect = view.getBoundingClientRect();
-    const r = Math.max(4, state.radius * W / Math.max(1, rect.width));
+    const r = Math.max(4, state.radius * (services.webcam?.radiusScale() || 1) * W / Math.max(1, rect.width));
 
     // Selected-eye gestures are measured at the cursor and applied around the eye.
     const anchor = services.features.selectedFeatureAnchor();
@@ -129,13 +129,13 @@ window.ImageEditor.registerModuleComponent("retouch", "brushes", ({ state, dom, 
     if (!state.cloneOffset || !dom.$("cloneAligned").checked) state.cloneOffset = { x: state.cloneSource.x-p.x, y: state.cloneSource.y-p.y };
     state.cloneStroke = state.outData.data.slice();
     if (!state.clone) state.clone = Array.from({length:4}, () => new Float32Array(state.workW*state.workH));
-    cloneDrag(p.x, p.y, 0, 0);
+    if (state.cameraTracking?.mode !== "face") cloneDrag(p.x, p.y, 0, 0);
     return true;
   }
   function cloneDrag(x, y, dx, dy) {
     if (!state.cloneStroke) return;
     const W=state.workW, H=state.workH;
-    const r=Math.max(1, state.radius*W/Math.max(1, view.getBoundingClientRect().width));
+    const r=Math.max(1, state.radius*(services.webcam?.radiusScale() || 1)*W/Math.max(1, view.getBoundingClientRect().width));
     const steps=Math.max(1, Math.ceil(Math.hypot(dx,dy)/Math.max(.5,r*.15)));
     const opacity=Number(dom.$("cloneOpacity").value)/100, hard=Number(dom.$("cloneHardness").value)/100;
     const blend = dom.$("cloneBlend").value;
@@ -168,5 +168,29 @@ window.ImageEditor.registerModuleComponent("retouch", "brushes", ({ state, dom, 
     services.workspace.renderRegion(Math.floor(Math.min(x,x-dx)-r),Math.floor(Math.min(y,y-dy)-r),Math.ceil(Math.max(x,x-dx)+r),Math.ceil(Math.max(y,y-dy)+r));
   }
 
-  return { applyDrag, paintTone, applyDragRegion, startClone, cloneDrag };
+  function gesture(operation, x, y, dx, dy) {
+    const p = services.webcam?.toReference({ x, y }) || (!state.cameraTracking ? { x, y } : null);
+    const previous = services.webcam?.toReference({ x: x - dx, y: y - dy }) || (!state.cameraTracking ? { x: x - dx, y: y - dy } : null);
+    if (!p || !previous) return;
+    operation(p.x, p.y, p.x - previous.x, p.y - previous.y);
+  }
+  function cloneStart(p, sample) {
+    const point = services.webcam?.toReference(p) || (!state.cameraTracking ? p : null);
+    if (!point) return false;
+    const started = startClone(point, sample);
+    if (started && state.cameraTracking?.mode === "face") {
+      // Clone strokes sample the current displayed frame in reference coordinates.
+      const raw = state.outData.data, m = window.editorTrackingMath.matrix(state.cameraTracking, state.workW, state.workH);
+      const channels = Array.from({ length: 4 }, (_, c) => Float32Array.from({ length: state.workW * state.workH }, (_, i) => raw[i * 4 + c]));
+      for (let y = 0; y < state.workH; y++) for (let x = 0; x < state.workW; x++) {
+        const source = window.editorTrackingMath.point(m, { x, y });
+        for (let c = 0; c < 4; c++) state.cloneStroke[(y * state.workW + x) * 4 + c] = window.editorTrackingMath.sample(channels[c], state.workW, state.workH, source.x, source.y);
+      }
+    }
+    if (started && state.cameraTracking?.mode === "face") cloneDrag(point.x, point.y, 0, 0);
+    return started;
+  }
+  return { applyDrag: (x, y, dx, dy) => gesture(applyDrag, x, y, dx, dy), paintTone, applyDragRegion,
+    startClone: cloneStart, cloneDrag: (x, y, dx, dy) => gesture(cloneDrag, x, y, dx, dy) };
+
 });

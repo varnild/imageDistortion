@@ -5,6 +5,10 @@ window.ImageEditor.register("image-input", ({ state, dom, services, module }) =>
 
   function setOriginal(source, info = null) {
     services["file-safety"].dimensions(source.naturalWidth || source.width, source.naturalHeight || source.height);
+    if (source !== services.webcam?.source) {
+      services.webcam?.stop(null);
+      services.webcam?.forget();
+    }
     module.definition.resetImage?.({ state, dom, services, module });
     state.documentModules={};state.documentOriginal=null;
     state.orig = source;
@@ -26,6 +30,7 @@ window.ImageEditor.register("image-input", ({ state, dom, services, module }) =>
   async function loadFile(file) {
     if(services["module-session"]?.isBusy()) {services.ui.setStatus("Wait for the module switch to finish.");return;}
     if (opening) { services.ui.setStatus("A file is already opening. Please wait."); return; }
+    services.webcam?.stop(null);
     opening = true;
     let url;
     try {

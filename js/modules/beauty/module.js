@@ -1,7 +1,7 @@
 "use strict";
 window.ImageEditor.registerModule({
   id: "beauty", title: "Beauty", order: 20, projectExtension: "psd", accept: "image/*,.psd",
-  components: ["ui", "effects", "detector", "workspace", "overlay", "viewport", "history", "image-input", "controls", "interaction", "export", "project"],
+  components: ["face-detector", "ui", "effects", "detector", "workspace", "overlay", "viewport", "history", "image-input", "controls", "interaction", "export", "project", "webcam-filter", "webcam"],
   help: "Analyze a face, then adjust the sliders · Space-drag: pan · P: original · Cmd/Ctrl-Z: undo",
   createState: () => ({ beautyStrokes: [], beautyTool: "heal", beautyRadius: 8, beautyStrength: .75,
     beautyColor: "#b98b70", beautyBrightness: 0, beautyRefine:false, beautyShowRegions:false,
@@ -23,6 +23,9 @@ window.ImageEditor.registerModule({
       <label class="field">Brush radius <output id="beautyRadiusVal">8</output><input id="beautyRadius" type="range" min="1" max="60" value="8" /></label>
       <label class="field">Strength <output id="beautyStrengthVal">75%</output><input id="beautyStrength" type="range" min="1" max="100" value="75" /></label></div></section>`;
   },
+  ready({ dom: { $ } }) {
+    $("webcamHelp").textContent = "Live face tracking with Beauty filters. Stop to edit or save the last frame. Camera frames stay in your browser.";
+  },
   resetImage({ state }) {
     state.beautyStrokes=[];state.retouchProject=null;state.dragging=false;
     state.beautyAuto={version:1,landmarks:null,settings:createBeautyAutomatic().defaults()};
@@ -35,7 +38,9 @@ window.ImageEditor.registerModuleComponent("beauty", "workspace", ({ state, dom,
   function source(w,h) {
     const c=document.createElement("canvas"); c.width=w;c.height=h;
     const ctx=c.getContext("2d");ctx.drawImage(state.orig,0,0,w,h);
-    return {canvas:c,ctx,image:ctx.getImageData(0,0,w,h)};
+    let image = ctx.getImageData(0,0,w,h);
+    if (services.webcam?.session.current(services.webcam.session.clients.get("beauty"))) image = services.webcam.applyRetouch(image);
+    return {canvas:c,ctx,image};
   }
   function requestFullRender() {
     if(!state.srcData) return;
@@ -81,7 +86,7 @@ window.ImageEditor.registerModuleComponent("beauty", "history", ({state,services
   restore(item) {state.beautyGeneration++;state.beautyDetecting=false;module.services.controls?.endGesture();state.dragging=false;state.beautyStrokes=structuredClone(item.strokes);state.beautyAuto=structuredClone(item.automatic);services.ui.refresh();services.workspace.requestFullRender();services.overlay.drawBrush();},
   reset() {state.beautyGeneration++;state.beautyDetecting=false;module.services.controls?.endGesture();state.dragging=false;state.beautyStrokes=[];state.beautyAuto.settings=services.effects.automatic.defaults();services.ui.refresh();services.workspace.requestFullRender();services.overlay.drawBrush();}
 }));
-window.ImageEditor.registerModuleComponent("beauty", "ui", ({state,dom})=>({
+window.ImageEditor.registerModuleComponent("beauty", "ui", ({state,dom,services})=>({
   refresh() {
     const {$}=dom,ready=!!state.beautyAuto.landmarks&&!state.beautyDetecting;
     $("beautyNatural").disabled=$("beautyAnalyze").disabled=!state.orig||state.beautyDetecting;
@@ -92,6 +97,7 @@ window.ImageEditor.registerModuleComponent("beauty", "ui", ({state,dom})=>({
     }
     $("beautyIrisColor").disabled=!ready;$("beautyIrisColor").value=state.beautyAuto.settings.irisColor;
     $("beautyRefine").checked=state.beautyRefine;$("beautyRefineSettings").hidden=!state.beautyRefine;
+    services.webcam?.refresh();
   }
 }));
 window.ImageEditor.registerModuleComponent("beauty", "overlay", ({state,dom,services})=>({
@@ -125,7 +131,7 @@ window.ImageEditor.registerModuleComponent("beauty", "controls", ({state,dom,ser
   $("beautyIrisColor").addEventListener("input",e=>{if(!state.beautyAuto.landmarks) return;begin("color");state.beautyAuto.settings.irisColor=e.target.value;schedule();});
   $("beautyIrisColor").addEventListener("change",()=>{gesture=null;});
   $("beautyNatural").addEventListener("click",()=>{
-    if(state.beautyAuto.landmarks) {services.history.pushHistory();state.beautyAuto.settings={...services.effects.automatic.natural(),forehead:state.beautyAuto.settings.forehead??.5};services.ui.refresh();services.workspace.requestFullRender();}
+    if(state.beautyAuto.landmarks || services.webcam?.isActive()) {services.history.pushHistory();state.beautyAuto.settings={...services.effects.automatic.natural(),forehead:state.beautyAuto.settings.forehead??.5};services.ui.refresh();services.workspace.requestFullRender();}
     else return services.detector.analyze(true);
   });
   $("beautyAnalyze").addEventListener("click",()=>services.detector.analyze());

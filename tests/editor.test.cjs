@@ -77,7 +77,11 @@ function boot(fixture = null, entry = "photo-distortion-editor.html", environmen
     body: new Element(), documentElement: new Element(), getElementById: $,
     querySelector: () => document.body,
     createTreeWalker: () => ({ nextNode: () => false }),
-    createElement: () => new Element(), createTextNode: text => ({ textContent: text })
+    createElement: tag => {
+      const element = new Element();
+      if (tag === "video") Object.assign(element, { pause() {}, async play() {}, videoWidth: 16, videoHeight: 16, readyState: 2 });
+      return element;
+    }, createTextNode: text => ({ textContent: text })
   });
   const window = Object.assign(new Element(),environment.window||{});
   const context = vm.createContext({ window, document, console, setTimeout, clearTimeout, URL, TextEncoder, TextDecoder, Blob, Response, DecompressionStream,
@@ -110,7 +114,7 @@ function boot(fixture = null, entry = "photo-distortion-editor.html", environmen
 test("all scripts load; startup and component registration are guarded", () => {
   const app = boot();
   assert.equal(app.state.workW, 16);
-  assert.equal(Object.keys(app.services).length, 21);
+  assert.equal(Object.keys(app.services).length, 24);
   assert.throws(() => app.window.PortraitEditor.start([]), /already started/);
   assert.throws(() => app.window.PortraitEditor.register("ui", () => {}), /Duplicate/);
 });
@@ -1048,4 +1052,303 @@ test("a Beauty-to-Retouch switch preserves the finished pixels and removes Beaut
   const snapshot=target.services.project.snapshot();assert.equal(snapshot.originalImage.png,marker);
   const corrupt=structuredClone(snapshot);corrupt.originalImage.width=17;
   assert.throws(()=>target.services.project.validate(corrupt),/dimensions mismatch/);
+});
+
+test("webcam applies tracking to successive frames, clears a missing face and freezes on stop", async () => {
+  let stopped = 0;
+  const track = { stop() { stopped++; }, addEventListener() {} };
+  const timers = [];
+  const app = boot(null, "beauty-editor.html", { globals: {
+    navigator: { mediaDevices: { async getUserMedia(options) {
+      assert.equal(options.audio, false);
+      return { getTracks: () => [track] };
+    } } },
+    setTimeout(callback) { timers.push(callback); return timers.length; }, clearTimeout() {}
+  } });
+  const landmarks = [{ x: .5, y: .5 }];
+  app.services["face-detector"].find = async () => landmarks;
+  // Exercise loop orchestration independently of the face geometry fixtures.
+  let rendered = 0;
+  app.services.workspace.requestFullRender = () => { rendered++; };
+  await app.services.webcam.start();
+  assert.equal(app.services.webcam.isActive(), true, app.state.lastStatus);
+  assert.equal(app.state.orig, app.services.webcam.source);
+  assert.equal(app.state.beautyAuto.landmarks, landmarks);
+  assert.ok(rendered >= 1);
+  assert.equal(app.$("beautyRefine").disabled, true);
+  app.services["face-detector"].find = async () => null;
+  await timers.shift()();
+  assert.equal(app.state.beautyAuto.landmarks, null);
+  const source = app.state.orig;
+  app.services.webcam.stop();
+  assert.equal(stopped, 1);
+  assert.equal(app.services.webcam.isActive(), false);
+  assert.equal(app.state.orig, source);
+  const frames = rendered;
+  await timers.shift()();
+  assert.equal(rendered, frames);
+});
+
+test("webcam cancellation releases a late permission result without replacing the image", async () => {
+  let resolvePermission, stopped = 0;
+  const app = boot(null, "beauty-editor.html", { globals: {
+    navigator: { mediaDevices: { getUserMedia: () => new Promise(resolve => { resolvePermission = resolve; }) } }
+  } });
+  const source = app.state.orig;
+  const opening = app.services.webcam.start();
+  app.services.webcam.stop();
+  resolvePermission({ getTracks: () => [{ stop() { stopped++; } }] });
+  await opening;
+  assert.equal(stopped, 1);
+  assert.equal(app.state.orig, source);
+  assert.equal(app.services.webcam.isActive(), false);
+});
+
+test("webcam handles denied permission and missing camera support", async () => {
+  const app = boot(null, "beauty-editor.html", { globals: {
+    navigator: { mediaDevices: { async getUserMedia() { throw Object.assign(Error("denied"), { name: "NotAllowedError" }); } } }
+  } });
+  const source = app.state.orig;
+  await app.services.webcam.start();
+  assert.match(app.state.lastStatus, /permission was denied/);
+  assert.equal(app.state.orig, source);
+  assert.equal(app.services.webcam.isActive(), false);
+  app.context.navigator.mediaDevices = undefined;
+  await app.services.webcam.start();
+  assert.match(app.state.lastStatus, /localhost or HTTPS/);
+});
+
+test("replacing a webcam frame stops its tracks and ignores in-flight detection", async () => {
+  let resolveDetection, stopped = 0;
+  const app = boot(null, "beauty-editor.html", { globals: {
+    navigator: { mediaDevices: { async getUserMedia() { return { getTracks: () => [{ stop() { stopped++; }, addEventListener() {} }] }; } } }
+  } });
+  app.services["face-detector"].find = () => new Promise(resolve => { resolveDetection = resolve; });
+  const opening = app.services.webcam.start();
+  while (!resolveDetection) await Promise.resolve();
+  const replacement = { width: 20, height: 20 };
+  app.services["image-input"].setOriginal(replacement);
+  resolveDetection([{ x: .1, y: .1 }]);
+  await opening;
+  assert.equal(stopped, 1);
+  assert.equal(app.state.orig, replacement);
+  assert.equal(app.state.beautyAuto.landmarks, null);
+  assert.equal(app.services.webcam.isActive(), false);
+});
+
+test("Retouch webcam renders fresh pixels while preserving distortions, tone, clone layers and history", async () => {
+  const timers = [];
+  let stopped = 0;
+  const app = boot(null, "photo-distortion-editor.html", { globals: {
+    navigator: { mediaDevices: { async getUserMedia() {
+      return { getTracks: () => [{ stop() { stopped++; }, addEventListener() {} }] };
+    } } },
+    setTimeout(callback) { timers.push(callback); return timers.length; }, clearTimeout() {}
+  } });
+  app.$("retouchCameraMode").value = "fixed";
+  const camera = app.services.webcam.source;
+  let base = 40;
+  camera.getContext("2d").drawImage = () => {
+    const pixels = new app.context.ImageData(16, 16);
+    for (let i = 0; i < 256; i++) {
+      pixels.data[i * 4] = base + i % 16;
+      pixels.data[i * 4 + 3] = 255;
+    }
+    camera.pixels = pixels;
+  };
+  await app.services.webcam.start();
+  assert.equal(app.services.webcam.isActive(), true, app.state.lastStatus);
+  assert.equal(app.$("btnDetectEyes").disabled, true);
+  assert.equal(app.state.faceMode, false);
+  const { state, services } = app;
+  state.radius = 4;
+  services.history.pushHistory();
+  services.brushes.applyDrag(8, 8, 2, 0);
+  const displacement = Array.from(state.dispX);
+  state.tone[8 * 16 + 8] = .1;
+  state.clone = Array.from({ length: 4 }, () => new Float32Array(256));
+  state.clone[0][0] = 80;
+  state.clone[3][0] = .5;
+  const clone = state.clone;
+  base = 100;
+  await timers.shift()();
+  assert.equal(state.srcData.data[0], 100);
+  assert.equal(state.outData.data[0], 130);
+  assert.deepEqual(Array.from(state.dispX), displacement);
+  assert.equal(state.clone, clone);
+  assert.ok(state.outData.data[(8 * 16 + 8) * 4] > 108);
+  services.history.undo();
+  assert.ok(state.dispX.every(value => value === 0));
+  services.history.redo();
+  assert.deepEqual(Array.from(state.dispX), displacement);
+  await services.features.detectFeatures();
+  assert.match(state.lastStatus, /Stop the camera/);
+  const source = state.orig;
+  services.webcam.stop();
+  assert.equal(stopped, 1);
+  assert.equal(state.orig, source);
+  assert.equal(app.$("btnDetectEyes").disabled, false);
+  assert.deepEqual(Array.from(state.dispX), displacement);
+  await timers.shift()();
+  assert.equal(services.webcam.isActive(), false);
+});
+
+test("Retouch webcam resumes image editing after a disconnected camera", async () => {
+  let ended, stopped = 0;
+  const app = boot(null, "photo-distortion-editor.html", { globals: {
+    navigator: { mediaDevices: { async getUserMedia() {
+      return { getTracks: () => [{ stop() { stopped++; }, addEventListener(type, callback) { ended = callback; } }] };
+    } } }, setTimeout() { return 1; }, clearTimeout() {}
+  } });
+  app.$("retouchCameraMode").value = "fixed";
+  await app.services.webcam.start();
+  assert.equal(typeof ended, "function", app.state.lastStatus);
+  ended();
+  assert.equal(stopped, 1);
+  assert.equal(app.services.webcam.isActive(), false);
+  assert.equal(app.$("btnDetectEyes").disabled, false);
+  assert.match(app.state.lastStatus, /disconnected/);
+});
+
+function cameraLandmarks(x = .5, y = .4, scale = 1, angle = 0) {
+  const points = Array.from({ length: 478 }, () => ({ x, y }));
+  const dx = .2 * scale * Math.cos(angle), dy = .2 * scale * Math.sin(angle);
+  points[33] = { x: x - dx, y: y - dy };
+  points[263] = { x: x + dx, y: y + dy };
+  return points;
+}
+
+test("tracked fields translate, scale and rotate without changing canonical edits or smearing borders", () => {
+  const { context } = boot();
+  const math = context.window.editorTrackingMath;
+  const reference = math.pose(cameraLandmarks(.4, .4));
+  const state = { workW: 40, workH: 40, cameraTracking: { mode: "face", reference, current: reference },
+    dispX: new Float32Array(1600), dispY: new Float32Array(1600), tone: new Float32Array(1600), clone: null };
+  state.dispX[16 * 40 + 16] = 2;
+  state.tone[16 * 40 + 16] = .25;
+  state.cameraTracking.current = math.pose(cameraLandmarks(.6, .4));
+  let fields = math.fields(state);
+  assert.ok(Math.abs(fields.x[16 * 40 + 24] - 2) < .001);
+  assert.equal(fields.x[16 * 40 + 16], 0);
+  state.cameraTracking.current = math.pose(cameraLandmarks(.4, .4, 2, Math.PI / 2));
+  fields = math.fields(state);
+  assert.ok(Math.abs(fields.x[16 * 40 + 16]) < .001);
+  assert.ok(Math.abs(fields.y[16 * 40 + 16] - 4) < .001);
+  assert.equal(state.dispX[16 * 40 + 16], 2);
+  assert.equal(math.sample(state.tone, 40, 40, -1, 16), 0);
+  state.cameraTracking.current = null;
+  fields = math.fields(state);
+  assert.ok(fields.x.every(value => value === 0));
+  assert.ok(fields.tone.every(value => value === 0));
+});
+
+test("Retouch follows face position, ignores edits with no face and keeps undo after freezing", async () => {
+  const timers = [];
+  const app = boot(null, "photo-distortion-editor.html", { globals: {
+    navigator: { mediaDevices: { async getUserMedia() {
+      return { getTracks: () => [{ stop() {}, addEventListener() {} }] };
+    } } }, setTimeout(callback) { timers.push(callback); return timers.length; }, clearTimeout() {}
+  } });
+  let landmarks = cameraLandmarks(.4, .4);
+  app.services["face-detector"].find = async () => landmarks;
+  await app.services.webcam.start();
+  const { state, services } = app, math = app.window.editorTrackingMath;
+  state.radius = 3;
+  services.history.pushHistory();
+  services.brushes.applyDrag(6, 6, 1, 0);
+  const saved = Array.from(state.dispX);
+  landmarks = cameraLandmarks(.6, .4);
+  await timers.shift()();
+  assert.deepEqual(Array.from(state.dispX), saved);
+  const m = math.matrix(state.cameraTracking, state.workW, state.workH);
+  assert.ok(Math.abs(m.x - 3.2) < .001);
+  const projected = math.fields(state);
+  const snapshot = services.project.snapshot();
+  const savedFields = services.project.decode(snapshot.workspace.x, state.workW * state.workH);
+  assert.deepEqual(Array.from(savedFields), Array.from(projected.x));
+  assert.deepEqual(Array.from(state.dispX), saved);
+  const atFace = services.webcam.toReference({ x: 9.2, y: 6 });
+  assert.ok(Math.abs(atFace.x - 6) < .001);
+  services.brushes.applyDrag(9.2, 6, 1, 0);
+  assert.ok(state.dispX[6 * 16 + 6] > saved[6 * 16 + 6]);
+  landmarks = null;
+  await timers.shift()();
+  const before = Array.from(state.dispX);
+  services.brushes.applyDrag(9.2, 6, 10, 0);
+  assert.deepEqual(Array.from(state.dispX), before);
+  assert.ok(math.fields(state).x.every(value => value === 0));
+  landmarks = cameraLandmarks(.6, .4);
+  await timers.shift()();
+  services.webcam.stop();
+  assert.equal(state.cameraTracking, null);
+  assert.ok(state.dispX.some(value => value !== 0));
+  services.history.undo();
+  assert.ok(state.dispX.every(value => value === 0));
+  services.history.redo();
+  assert.ok(state.dispX.some(value => value !== 0));
+});
+
+test("Retouch fixed-layer toggle bakes the current pose and does not drift across repeated frames", async () => {
+  const timers = [];
+  const app = boot(null, "photo-distortion-editor.html", { globals: {
+    navigator: { mediaDevices: { async getUserMedia() { return { getTracks: () => [{ stop() {}, addEventListener() {} }] }; } } },
+    setTimeout(callback) { timers.push(callback); return timers.length; }, clearTimeout() {}
+  } });
+  let landmarks = cameraLandmarks(.4, .4);
+  app.services["face-detector"].find = async () => landmarks;
+  await app.services.webcam.start();
+  app.state.dispX[6 * 16 + 6] = 2;
+  landmarks = cameraLandmarks(.6, .4);
+  for (let i = 0; i < 10; i++) await timers.shift()();
+  assert.equal(app.state.dispX[6 * 16 + 6], 2);
+  app.$("retouchCameraMode").value = "fixed";
+  await app.$("retouchCameraMode").emit("change");
+  const fixed = Array.from(app.state.dispX);
+  landmarks = cameraLandmarks(.2, .4);
+  await timers.shift()();
+  assert.deepEqual(Array.from(app.state.dispX), fixed);
+  assert.equal(app.state.cameraTracking.mode, "fixed");
+  app.services.webcam.stop();
+});
+
+
+test("Retouch image detection uses the shared face detector", async () => {
+  const app = boot();
+  let calls = 0;
+  app.services["face-detector"].find = async source => {
+    calls++;
+    assert.equal(source, app.state.orig);
+    return cameraLandmarks();
+  };
+  await app.services.features.detectFeatures();
+  assert.equal(calls, 1);
+  assert.equal(app.state.features.length, 6);
+  assert.equal(app.state.detecting, false);
+});
+
+test("webcam PNG capture exports the displayed frame without releasing the camera", async () => {
+  let stops = 0;
+  const app = boot(null, "photo-distortion-editor.html", { globals: {
+    navigator: { mediaDevices: { async getUserMedia() {
+      return { getTracks: () => [{ stop() { stops++; }, addEventListener() {} }] };
+    } } }, setTimeout() { return 1; }, clearTimeout() {}
+  } });
+  app.$("retouchCameraMode").value = "fixed";
+  let exported;
+  app.services.export.downloadCanvas = (canvas, prefix) => { exported = {canvas, prefix}; };
+  assert.equal(app.$("webcamCapture").disabled, true);
+  await app.services.webcam.start();
+  assert.equal(app.$("webcamCapture").disabled, false);
+  await app.$("webcamCapture").emit("click");
+  assert.equal(exported.prefix, "webcam");
+  assert.equal(exported.canvas.width, app.dom.view.width);
+  assert.equal(exported.canvas.height, app.dom.view.height);
+  assert.equal(app.services.webcam.isActive(), true);
+  assert.equal(stops, 0);
+  app.services.webcam.stop();
+  assert.equal(app.$("webcamCapture").disabled, false);
+  assert.ok(app.services.webcam.captureImage());
+  app.services["image-input"].setOriginal({width: 20, height: 20});
+  assert.equal(app.$("webcamCapture").disabled, true);
+  assert.equal(app.services.webcam.captureImage(), null);
 });

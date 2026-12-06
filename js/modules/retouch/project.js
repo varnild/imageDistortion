@@ -30,6 +30,7 @@ window.ImageEditor.registerModuleComponent("retouch", "project", ({ state, dom, 
     const { w, h } = services.workspace.natSize();
     const canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
     canvas.getContext("2d").drawImage(state.orig, 0, 0);
+    const fields = window.editorTrackingMath.fields(state);
     const session = state.maskSession;
     const bounds = dom.overlay.getBoundingClientRect(), stageBounds = dom.stage.getBoundingClientRect();
     const center = { x: (stageBounds.left + (dom.stage.clientLeft || 0) + dom.stage.clientWidth / 2 - bounds.left) / bounds.width,
@@ -41,8 +42,8 @@ window.ImageEditor.registerModuleComponent("retouch", "project", ({ state, dom, 
       beauty: {version:2,strokes:structuredClone(state.beautyStrokes || []),automatic:structuredClone(state.beautyAuto || null)},
       image: { width: w, height: h, png: canvas.toDataURL("image/png") },
       workspace: { width: state.workW, height: state.workH, quality: state.maxWorkDim,
-        clone: state.clone?.map(encode) || null,
-        x: encode(state.dispX), y: encode(state.dispY), tone: encode(state.tone) },
+        clone: fields.clone?.map(encode) || null,
+        x: encode(fields.x), y: encode(fields.y), tone: encode(fields.tone) },
       features: structuredClone(state.features), faceMode: state.faceMode !== false,
       selected: [...state.selectedFeatures], active: state.activeFeature,
       faceSelection: state.faceSelection || [], faceActive: state.faceActive ?? -1,

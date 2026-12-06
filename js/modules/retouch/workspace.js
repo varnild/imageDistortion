@@ -70,14 +70,16 @@ window.ImageEditor.registerModuleComponent("retouch", "workspace", ({ state, dom
   function renderRegion(x0, y0, x1, y1) {
     if (!state.srcData) return;
     const W = state.workW, H = state.workH;
+    const fields = window.editorTrackingMath.fields(state);
+    if (state.cameraTracking?.mode === "face") { x0 = 0; y0 = 0; x1 = W - 1; y1 = H - 1; }
     x0 = Math.max(0, x0); y0 = Math.max(0, y0);
     x1 = Math.min(W - 1, x1); y1 = Math.min(H - 1, y1);
     const s = state.srcData.data, o = state.outData.data;
     for (let y = y0; y <= y1; y++) {
       let i = (y * W + x0) * 4;
       for (let x = x0; x <= x1; x++, i += 4) {
-        let sx = x - state.dispX[i >> 2];
-        let sy = y - state.dispY[i >> 2];
+        let sx = x - fields.x[i >> 2];
+        let sy = y - fields.y[i >> 2];
         if (sx < 0) sx = 0; else if (sx > W - 1) sx = W - 1;
         if (sy < 0) sy = 0; else if (sy > H - 1) sy = H - 1;
         let xi = sx | 0, yi = sy | 0;
@@ -90,12 +92,12 @@ window.ImageEditor.registerModuleComponent("retouch", "workspace", ({ state, dom
         o[i]     = s[j]     * w0 + s[j+4]   * w1 + s[j+W*4]   * w2 + s[j+W*4+4] * w3;
         o[i+1]   = s[j+1]   * w0 + s[j+5]   * w1 + s[j+W*4+1] * w2 + s[j+W*4+5] * w3;
         o[i+2]   = s[j+2]   * w0 + s[j+6]   * w1 + s[j+W*4+2] * w2 + s[j+W*4+6] * w3;
-        const brightness = state.tone[i >> 2] * 255;
+        const brightness = fields.tone[i >> 2] * 255;
         o[i] += brightness; o[i+1] += brightness; o[i+2] += brightness;
         o[i+3]   = s[j+3]   * w0 + s[j+7]   * w1 + s[j+W*4+3] * w2 + s[j+W*4+7] * w3;
-        if (state.clone) {
-          const pixel = i >> 2, alpha = state.clone[3][pixel];
-          for (let ch = 0; ch < 4; ch++) o[i+ch] = o[i+ch] * (1-alpha) + state.clone[ch][pixel] * (ch === 3 ? 255 : 1);
+        if (fields.clone) {
+          const pixel = i >> 2, alpha = fields.clone[3][pixel];
+          for (let ch = 0; ch < 4; ch++) o[i+ch] = o[i+ch] * (1-alpha) + fields.clone[ch][pixel] * (ch === 3 ? 255 : 1);
         }
       }
     }

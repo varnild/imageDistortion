@@ -44,6 +44,7 @@ window.ImageEditor.registerModuleComponent("retouch", "features", ({ state, dom,
   }
 
   async function detectFeatures() {
+    if (services.webcam?.isActive()) { services.ui.setStatus("Stop the camera to detect and edit face masks."); return; }
     if (!state.orig) { services.ui.setStatus("Upload or load an image first."); return; }
     if (state.detecting) return;
     const sourceImage = state.orig;
@@ -52,23 +53,13 @@ window.ImageEditor.registerModuleComponent("retouch", "features", ({ state, dom,
     services.ui.syncDetectBtn();
     try {
       services.ui.setStatus("Loading face detector…");
-      const mod = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
-      const vision = await mod.FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
-      services.ui.setStatus("Loading face model…");
-      const landmarker = await mod.FaceLandmarker.createFromOptions(vision, {
-        baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task" },
-        runningMode: "IMAGE", numFaces: 1
-      });
-      services.ui.setStatus("Detecting face…");
-      if (state.orig !== sourceImage) { landmarker.close(); return; }
-      const result = landmarker.detect(sourceImage);
-      landmarker.close();
-      if (!result || !result.faceLandmarks || !result.faceLandmarks.length) {
+      const lm = await services["face-detector"].find(sourceImage);
+      if (state.orig !== sourceImage) return;
+      if (!lm) {
         state.features = []; state.activeFeature = -1; state.selectedFeatures.clear(); services.ui.updateSelectionStatus(); services.overlay.drawBrush();
         services.ui.setStatus("No face detected — try a clearer, front-facing portrait.");
         return;
       }
-      const lm = result.faceLandmarks[0];
       const { w, h } = services.workspace.natSize();
       state.features = [
         { name: "Left eye", eyeCornerIndex: 8, pts: LEFT_EYE.map(i => ({ x: lm[i].x * w, y: lm[i].y * h })) },
@@ -92,7 +83,7 @@ window.ImageEditor.registerModuleComponent("retouch", "features", ({ state, dom,
   }
 
   function toggleFaceMode() {
-    if (state.detecting || state.maskSession) return;
+    if (state.detecting || state.maskSession || services.webcam?.isActive()) return;
     if (!state.features.length) { state.faceMode = true; detectFeatures(); return; }
     state.faceMode = state.faceMode === false;
     if (!state.faceMode) {

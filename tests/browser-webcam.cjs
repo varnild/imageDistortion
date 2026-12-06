@@ -1,0 +1,197 @@
+"use strict";
+// Real DOM/canvas and same-origin module handoffs; no physical camera or model download.
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const http = require("node:http");
+const { pathToFileURL } = require("node:url");
+const { spawn } = require("node:child_process");
+const root = path.resolve(__dirname, "..");
+const chromePath = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const injection = `<script>
+const webcamTestApi = window.ImageEditor;
+window.ImageEditor = {...webcamTestApi, start(options) {
+  window.webcamTestApp = webcamTestApi.start(options); return window.webcamTestApp;
+}};
+window.addEventListener("error", event => {
+  document.documentElement.dataset.testError = event.message;
+});
+const originalAnchorClick = HTMLAnchorElement.prototype.click;
+HTMLAnchorElement.prototype.click = function() {
+  if (this.download && this.download.startsWith("webcam-")) {
+    const owner = window.parent === window ? window : window.parent;
+    owner.webcamDownloads.push({name: this.download, url: this.href}); return;
+  }
+  return originalAnchorClick.call(this);
+};
+if (window.parent === window) {
+  window.webcamDownloads = [];
+  window.webcamAcquisitions = 0; window.webcamStops = 0;
+  Object.defineProperty(navigator, "mediaDevices", {value: {getUserMedia: async () => {
+    webcamAcquisitions++;
+    return {getTracks: () => [{stop() {webcamStops++;}, addEventListener() {}}]};
+  }}});
+  Object.defineProperties(HTMLVideoElement.prototype, {
+    videoWidth: {get: () => 64}, videoHeight: {get: () => 48}, readyState: {get: () => 2},
+    srcObject: {set() {}, get() {return null;}}, play: {value: async function() {}}, pause: {value() {}}
+  });
+  const originalDraw = CanvasRenderingContext2D.prototype.drawImage;
+  CanvasRenderingContext2D.prototype.drawImage = function(source, ...args) {
+    if (source instanceof HTMLVideoElement) {
+      const gradient = this.createLinearGradient(0, 0, this.canvas.width, 0);
+      gradient.addColorStop(0, "#202020"); gradient.addColorStop(1, "#c0c0c0");
+      this.fillStyle = gradient; this.fillRect(0, 0, this.canvas.width, this.canvas.height); return;
+    }
+    return originalDraw.call(this, source, ...args);
+  };
+}
+</script>`;
+const check = `<script>
+if (window.parent === window) (async () => {
+  try {
+    const app = window.webcamTestApp;
+    let landmarks = Array.from({length: 478}, () => ({x: .5, y: .5}));
+    landmarks[33] = {x: .3, y: .4}; landmarks[263] = {x: .7, y: .4};
+    app.services["face-detector"].find = async () => landmarks;
+    await app.services.webcam.start();
+    if (!app.services.webcam.isActive()) throw Error(app.state.lastStatus);
+    const session = app.services.webcam.session, original = session.stream;
+    // A previous static-image handoff must not restore a PSD inside live panels.
+    const priorSessionURL = new URL(window.location.href);
+    priorSessionURL.searchParams.set("session", "previous-image-session");
+    window.history.replaceState(null, "", priorSessionURL.href);
+    const cameraAtTop = !!(document.getElementById("webcamStart").compareDocumentPosition(document.getElementById("moduleNav")) & Node.DOCUMENT_POSITION_FOLLOWING);
+    async function clickModule(target) {
+      const panel = session.frames.get(session.active.id);
+      const ownerDocument = panel ? panel.contentDocument : document;
+      const link = [...ownerDocument.querySelectorAll("#moduleNav a")].find(link => new URL(link.href).searchParams.get("module") === target);
+      if (!link) throw Error("Missing module link: " + target);
+      link.click();
+      for (let count = 0; count < 100; count++) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        if (!session.switching) break;
+      }
+      if (session.active.id !== target) throw Error("Module link failed: " + app.state.lastStatus);
+    }
+    if (app.module.id !== "retouch") await clickModule("retouch");
+    const retouch = session.clients.get("retouch");
+    retouch.services.history.pushHistory();
+    retouch.state.dispX[24 * 64 + 32] = 3;
+    await clickModule("beauty");
+    const beauty = session.clients.get("beauty");
+    beauty.state.beautyAuto.settings.brightness = .25;
+    const composite = beauty.services.webcam.applyRetouch(retouch.state.srcData);
+    const compositeChanged = composite.data.some((value, i) => value !== retouch.state.srcData.data[i]);
+    const project = beauty.services.project.snapshot();
+    const layersSaved = retouch.services.project.decode(project.workspace.x, 64 * 48).some(value => value !== 0)
+      && project.beauty.automatic.settings.brightness === .25;
+    const captureDocument = session.frames.get(session.active.id)?.contentDocument || document;
+    const expectedCapture = captureDocument.getElementById("view").toDataURL("image/png");
+    captureDocument.getElementById("webcamCapture").click();
+    const captureMatches = webcamDownloads.length === 1 && webcamDownloads[0].url === expectedCapture
+      && /^webcam-.*[.]png$/.test(webcamDownloads[0].name) && session.stream === original && webcamStops === 0;
+    const detectorShared = beauty.services["face-detector"] === retouch.services["face-detector"];
+    await clickModule("retouch");
+    const noStops = webcamStops === 0, sameStream = session.stream === original;
+    const retained = retouch.state.dispX[24 * 64 + 32] === 3 && beauty.state.beautyAuto.settings.brightness === .25;
+    retouch.services.history.undo();
+    const undone = retouch.state.dispX.every(value => value === 0);
+    retouch.services.history.redo();
+    const redone = retouch.state.dispX[24 * 64 + 32] === 3;
+    retouch.services.webcam.stop();
+    const frozen = retouch.state.cameraTracking === null && !retouch.services.webcam.isActive();
+    document.body.dataset.webcamResult = JSON.stringify({sameStream, retained, noStops, detectorShared,
+      compositeChanged, layersSaved, captureMatches, cameraAtTop, undone, redone, frozen, acquisitions: webcamAcquisitions, stops: webcamStops});
+  } catch (error) { document.body.dataset.webcamResult = JSON.stringify({error: error.stack}); }
+})();
+</script>`;
+
+function serve(request, response) {
+  const url = new URL(request.url, "http://localhost");
+  if (url.pathname === "/__webcam_test") {
+    const html = fs.readFileSync(path.join(root, "photo-distortion-editor.html"), "utf8")
+      .replace('<script src="photo-distortion-editor.js"></script>', injection + '<script src="photo-distortion-editor.js"></script>' + check);
+    response.writeHead(200, {"Content-Type": "text/html"}); response.end(html); return;
+  }
+  const filename = path.resolve(root, "." + decodeURIComponent(url.pathname));
+  if (!filename.startsWith(root + path.sep) || !fs.existsSync(filename) || !fs.statSync(filename).isFile()) {
+    response.writeHead(404); response.end(); return;
+  }
+  const types = {".js": "text/javascript", ".css": "text/css", ".html": "text/html"};
+  response.writeHead(200, {"Content-Type": types[path.extname(filename)] || "application/octet-stream"});
+  fs.createReadStream(filename).pipe(response);
+}
+
+test("live modules share one stream and detector, retain layers and history, and compose their effects", {
+  timeout: 45000, skip: !fs.existsSync(chromePath) && "Set CHROME_BIN to a Chrome/Chromium executable."
+}, async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "sebasphot-webcam-"));
+  const server = http.createServer(serve);
+  let chrome, ws;
+  try {
+    await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    const port = server.address().port;
+    chrome = spawn(chromePath, ["--headless", "--disable-gpu", "--no-first-run", "--remote-debugging-port=0", "--user-data-dir=" + directory], {stdio: ["ignore", "ignore", "pipe"]});
+    let stderr = "";
+    const endpoint = await new Promise((resolve, reject) => {
+      chrome.stderr.on("data", data => {
+        stderr += data;
+        const match = stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+        if (match) resolve(match[1]);
+      });
+      chrome.on("error", reject);
+      chrome.on("exit", () => reject(Error(stderr)));
+    });
+    ws = new WebSocket(endpoint);
+    await new Promise((resolve, reject) => { ws.addEventListener("open", resolve, {once: true}); ws.addEventListener("error", reject, {once: true}); });
+    let sequence = 0;
+    const pending = new Map();
+    ws.addEventListener("message", ({data}) => {
+      const message = JSON.parse(data);
+      if (!message.id) return;
+      const item = pending.get(message.id); pending.delete(message.id);
+      message.error ? item.reject(Error(message.error.message)) : item.resolve(message.result);
+    });
+    const call = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+      const id = ++sequence; pending.set(id, {resolve, reject});
+      ws.send(JSON.stringify({id, method, params, ...(sessionId ? {sessionId} : {})}));
+    });
+    const fixture = path.join(directory, "webcam-fixture.html");
+    const base = pathToFileURL(root + path.sep).href;
+    const fileHTML = fs.readFileSync(path.join(root, "photo-distortion-editor.html"), "utf8")
+      .replace("<head>", '<head><base href="' + base + '">')
+      .replace('<script src="photo-distortion-editor.js"></script>', injection + '<script src="photo-distortion-editor.js"></script>' + check);
+    fs.writeFileSync(fixture, fileHTML);
+    for (const transport of ["file", "http"]) for (const initial of ["retouch", "beauty"]) {
+      const {targetId} = await call("Target.createTarget", {url: "about:blank"});
+      const {sessionId} = await call("Target.attachToTarget", {targetId, flatten: true});
+      await call("Page.enable", {}, sessionId);
+      const url = transport === "file" ? pathToFileURL(fixture).href + "?module=" + initial : "http://127.0.0.1:" + port + "/__webcam_test?module=" + initial;
+      await call("Page.navigate", {url}, sessionId);
+      let result;
+      for (let attempt = 0; attempt < 150; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        const value = await call("Runtime.evaluate", {expression: "document.body?.dataset.webcamResult", returnByValue: true}, sessionId);
+        if (value.result.value) { result = JSON.parse(value.result.value); break; }
+      }
+      assert.ok(result, "Browser check timed out starting in " + initial);
+      assert.equal(result.error, undefined, result.error);
+      for (const key of ["sameStream", "retained", "noStops", "detectorShared", "compositeChanged", "layersSaved", "captureMatches", "cameraAtTop", "undone", "redone", "frozen"]) {
+        assert.equal(result[key], true, initial + ": " + key);
+      }
+      assert.equal(result.acquisitions, 1);
+      assert.equal(result.stops, 1);
+      await call("Target.closeTarget", {targetId});
+    }
+    await call("Browser.close");
+  } finally {
+    ws?.close();
+    chrome?.kill();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    if (chrome && chrome.exitCode === null && chrome.signalCode === null) await new Promise(resolve => chrome.once("exit", resolve));
+    fs.rmSync(directory, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
+  }
+});

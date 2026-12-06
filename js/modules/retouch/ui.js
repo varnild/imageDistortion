@@ -48,6 +48,7 @@ window.ImageEditor.registerModuleComponent("retouch", "ui", ({ state, dom, servi
     const active = state.features.length > 0 && state.faceMode !== false && !state.detecting;
     btn.classList.toggle("on", active);
     btn.textContent = tr(active ? "✕ Exit face mode" : (state.detecting ? "Detecting face…" : (state.features.length ? "Resume face mode" : "👁 Detect face")));
+    services.webcam?.refresh();
     btn.title = tr(active ? "Hide face mode and keep masks" : "Detect eyes, eyebrows, nose and mouth (requires network on first use)");
   }
 

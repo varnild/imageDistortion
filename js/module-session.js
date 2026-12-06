@@ -3,8 +3,9 @@
 window.ImageEditor.register("module-session", ({state,dom,services,module})=>{
   const location=window.location;
   if(!location) return {ready:Promise.resolve(),isBusy:()=>false};
-  const url=new URL(location.href);
-  let restoring=!!url.searchParams.get("session"),switching=false,dbPromise;
+  const moduleURL = window.editorLiveModule ? services.webcam.session.owner.location.href : location.href;
+  const url=new URL(moduleURL);
+  let restoring=!window.editorLiveModule && !!url.searchParams.get("session"),switching=false,dbPromise;
   const layout=document.querySelector(".editor-layout");
   const busy=value=>{if(layout) layout.inert=value;};
   function database() {
@@ -64,9 +65,10 @@ window.ImageEditor.register("module-session", ({state,dom,services,module})=>{
   async function switchTo(target) {
     if(!window.ImageEditor.listModules().some(m=>m.id===target)||target===module.id||switching||restoring) return false;
     if(services["image-input"].isOpening?.()||state.detecting||state.beautyDetecting) {services.ui.setStatus("Wait for the current operation to finish before switching modules.");return false;}
+    if (services.webcam?.isActive()) return services.webcam.switchTo(target);
     switching=true;busy(true);
     try {
-      const next=new URL(location.href);next.searchParams.set("module",target);
+      const next=new URL(moduleURL);next.searchParams.set("module",target);
       if(state.orig) {
         services.ui.setStatus("Saving current image before switching…");
         const info=structuredClone(state.imageInfo),language=state.language,quality=state.maxWorkDim,view=viewState();
@@ -76,7 +78,8 @@ window.ImageEditor.register("module-session", ({state,dom,services,module})=>{
         await write(id,{version:1,psd,info,language,quality,view});
         next.searchParams.set("session",id);
       } else next.searchParams.delete("session");
-      location.assign(next.href);return true;
+      const destination = services.webcam?.session.owner?.location || location;
+      destination.assign(next.href);return true;
     } catch(error) {services.ui.setStatus("Could not switch modules; your current image is still open. "+error.message);return false;}
     finally {switching=false;busy(false);}
   }
@@ -84,7 +87,7 @@ window.ImageEditor.register("module-session", ({state,dom,services,module})=>{
     const nav=dom.$("moduleNav");if(!nav) return;
     nav.replaceChildren();
     for(const definition of window.ImageEditor.listModules()) {
-      const link=document.createElement("a"),next=new URL(location.href);next.searchParams.set("module",definition.id);
+      const link=document.createElement("a"),next=new URL(moduleURL);next.searchParams.set("module",definition.id);
       link.title=services.ui.tr("Switch modules and bake current edits into the image");
       link.href=next.href;link.textContent=services.ui.tr(definition.title);
       link.setAttribute("aria-current",definition.id===module.id?"page":"false");
@@ -95,5 +98,5 @@ window.ImageEditor.register("module-session", ({state,dom,services,module})=>{
   refreshNav();
   window.addEventListener("pagehide",()=>{const pending=dbPromise;dbPromise=null;pending?.then(db=>db.close()).catch(()=>{});});
   const ready=restore();
-  return {ready,switchTo,refreshNav,isBusy:()=>restoring||switching};
+  return {ready,switchTo,refreshNav,isBusy:()=>restoring||switching||!!services.webcam?.session.switching};
 });
