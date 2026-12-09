@@ -1,4 +1,4 @@
-# Sebasphot image editor
+# Sebashop image editor
 
 A browser photo editor with distortion brushes, clone stamping, editable face masks, and portrait retouching. It also works with a live webcam. Available in English and French.
 
